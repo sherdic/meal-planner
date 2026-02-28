@@ -1,0 +1,21 @@
+{
+  "version": "50.0.0",
+  "files": {
+    "1188d1ac44dfd50518afb1d66e495daab96c3d80415bbe60fb3d0ebf1d0dbdb2": {
+      "displayName": "RemyApiStack Template",
+      "source": {
+        "path": "RemyApiStack.template.json",
+        "packaging": "file"
+      },
+      "destinations": {
+        "current_account-us-east-1-faa7f31f": {
+          "bucketName": "cdk-hnb659fds-assets-${AWS::AccountId}-us-east-1",
+          "objectKey": "1188d1ac44dfd50518afb1d66e495daab96c3d80415bbe60fb3d0ebf1d0dbdb2.json",
+          "region": "us-east-1",
+          "assumeRoleArn": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-file-publishing-role-${AWS::AccountId}-us-east-1"
+        }
+      }
+    }
+  },
+  "dockerImages": {}
+}

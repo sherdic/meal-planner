@@ -1,0 +1,7 @@
+# Place app icons here:
+# icon-192.png  (192x192) — required for Android/Chrome PWA
+# icon-512.png  (512x512) — required for Android/Chrome PWA
+# apple-touch-icon.png (180x180) — required for iOS "Add to Home Screen"
+#
+# Generate from a source SVG using:
+# npx pwa-asset-generator logo.svg ./public/icons --background "#16a34a" --padding "10%"

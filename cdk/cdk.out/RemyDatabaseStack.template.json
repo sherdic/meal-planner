@@ -1,0 +1,231 @@
+{
+ "Resources": {
+  "RemyTableEB0C9FD6": {
+   "Type": "AWS::DynamoDB::Table",
+   "Properties": {
+    "AttributeDefinitions": [
+     {
+      "AttributeName": "PK",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "SK",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "GSI1PK",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "GSI1SK",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "GSI2PK",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "GSI2SK",
+      "AttributeType": "S"
+     }
+    ],
+    "BillingMode": "PAY_PER_REQUEST",
+    "GlobalSecondaryIndexes": [
+     {
+      "IndexName": "GSI1",
+      "KeySchema": [
+       {
+        "AttributeName": "GSI1PK",
+        "KeyType": "HASH"
+       },
+       {
+        "AttributeName": "GSI1SK",
+        "KeyType": "RANGE"
+       }
+      ],
+      "Projection": {
+       "ProjectionType": "ALL"
+      }
+     },
+     {
+      "IndexName": "GSI2",
+      "KeySchema": [
+       {
+        "AttributeName": "GSI2PK",
+        "KeyType": "HASH"
+       },
+       {
+        "AttributeName": "GSI2SK",
+        "KeyType": "RANGE"
+       }
+      ],
+      "Projection": {
+       "ProjectionType": "ALL"
+      }
+     }
+    ],
+    "KeySchema": [
+     {
+      "AttributeName": "PK",
+      "KeyType": "HASH"
+     },
+     {
+      "AttributeName": "SK",
+      "KeyType": "RANGE"
+     }
+    ],
+    "PointInTimeRecoverySpecification": {
+     "PointInTimeRecoveryEnabled": true
+    },
+    "TableName": "remy-main",
+    "TimeToLiveSpecification": {
+     "AttributeName": "ttl",
+     "Enabled": true
+    }
+   },
+   "UpdateReplacePolicy": "Retain",
+   "DeletionPolicy": "Retain",
+   "Metadata": {
+    "aws:cdk:path": "RemyDatabaseStack/RemyTable/Resource"
+   }
+  },
+  "RemyAssetsA6BA987E": {
+   "Type": "AWS::S3::Bucket",
+   "Properties": {
+    "BucketName": {
+     "Fn::Join": [
+      "",
+      [
+       "remy-assets-",
+       {
+        "Ref": "AWS::AccountId"
+       }
+      ]
+     ]
+    },
+    "LifecycleConfiguration": {
+     "Rules": [
+      {
+       "ExpirationInDays": 30,
+       "Id": "DeleteOldExports",
+       "Prefix": "exports/",
+       "Status": "Enabled"
+      }
+     ]
+    },
+    "PublicAccessBlockConfiguration": {
+     "BlockPublicAcls": true,
+     "BlockPublicPolicy": true,
+     "IgnorePublicAcls": true,
+     "RestrictPublicBuckets": true
+    }
+   },
+   "UpdateReplacePolicy": "Retain",
+   "DeletionPolicy": "Retain",
+   "Metadata": {
+    "aws:cdk:path": "RemyDatabaseStack/RemyAssets/Resource"
+   }
+  },
+  "CDKMetadata": {
+   "Type": "AWS::CDK::Metadata",
+   "Properties": {
+    "Analytics": "v2:deflate64:H4sIAAAAAAAA/yWKWw6CMBAAz8L/dq3ACfQAGvTf9GWshZbQ3RDS9O5G+JrJZFpse4myUWsWxgYxeo3lQcoEUGt+FbtFNSWrsTyVHh1c33GXCrnDcmETHP3jYbXC4HLixeznjWlmqnDf6JPiqcNzj7L5Zu/FwpH85HA4+AM8wtHGhwAAAA=="
+   },
+   "Metadata": {
+    "aws:cdk:path": "RemyDatabaseStack/CDKMetadata/Default"
+   }
+  }
+ },
+ "Outputs": {
+  "TableName": {
+   "Value": {
+    "Ref": "RemyTableEB0C9FD6"
+   }
+  },
+  "TableArn": {
+   "Value": {
+    "Fn::GetAtt": [
+     "RemyTableEB0C9FD6",
+     "Arn"
+    ]
+   }
+  },
+  "AssetsBucketName": {
+   "Value": {
+    "Ref": "RemyAssetsA6BA987E"
+   }
+  },
+  "ExportsOutputFnGetAttRemyTableEB0C9FD6Arn392A9685": {
+   "Value": {
+    "Fn::GetAtt": [
+     "RemyTableEB0C9FD6",
+     "Arn"
+    ]
+   },
+   "Export": {
+    "Name": "RemyDatabaseStack:ExportsOutputFnGetAttRemyTableEB0C9FD6Arn392A9685"
+   }
+  },
+  "ExportsOutputFnGetAttRemyAssetsA6BA987EArn6C2C9AE1": {
+   "Value": {
+    "Fn::GetAtt": [
+     "RemyAssetsA6BA987E",
+     "Arn"
+    ]
+   },
+   "Export": {
+    "Name": "RemyDatabaseStack:ExportsOutputFnGetAttRemyAssetsA6BA987EArn6C2C9AE1"
+   }
+  },
+  "ExportsOutputRefRemyTableEB0C9FD627181263": {
+   "Value": {
+    "Ref": "RemyTableEB0C9FD6"
+   },
+   "Export": {
+    "Name": "RemyDatabaseStack:ExportsOutputRefRemyTableEB0C9FD627181263"
+   }
+  },
+  "ExportsOutputRefRemyAssetsA6BA987EAD9968D8": {
+   "Value": {
+    "Ref": "RemyAssetsA6BA987E"
+   },
+   "Export": {
+    "Name": "RemyDatabaseStack:ExportsOutputRefRemyAssetsA6BA987EAD9968D8"
+   }
+  }
+ },
+ "Parameters": {
+  "BootstrapVersion": {
+   "Type": "AWS::SSM::Parameter::Value<String>",
+   "Default": "/cdk-bootstrap/hnb659fds/version",
+   "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"
+  }
+ },
+ "Rules": {
+  "CheckBootstrapVersion": {
+   "Assertions": [
+    {
+     "Assert": {
+      "Fn::Not": [
+       {
+        "Fn::Contains": [
+         [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+         ],
+         {
+          "Ref": "BootstrapVersion"
+         }
+        ]
+       }
+      ]
+     },
+     "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+    }
+   ]
+  }
+ }
+}

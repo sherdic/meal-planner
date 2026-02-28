@@ -1,0 +1,253 @@
+import { useState } from 'react'
+import { format, addDays, startOfISOWeek } from 'date-fns'
+import { ChevronLeft, ChevronRight, RefreshCw, Plus, Loader2 } from 'lucide-react'
+import { useWeekStore } from '../store/weekStore'
+import { useMealPlan, useGenerateMealPlan } from '../api/meals'
+import { useHealthGoals } from '../api/health'
+import MealSlot from '../components/MealSlot'
+import NutritionBar from '../components/NutritionBar'
+import ReplanModal from '../components/ReplanModal'
+
+const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+const SLOTS = ['breakfast', 'lunch', 'dinner'] as const
+
+function getDayDates(weekStart: Date): Date[] {
+  return DAYS.map((_, i) => addDays(weekStart, i))
+}
+
+interface ReplanState {
+  open: boolean
+  day?: string
+  slot?: string
+  scope?: 'single' | 'day' | 'remainder' | 'full_week'
+}
+
+export default function Calendar() {
+  const { weekId, currentDate, nextWeek, prevWeek, goToToday } = useWeekStore()
+  const { data: plan, isLoading, error } = useMealPlan(weekId)
+  const { data: goals } = useHealthGoals()
+  const generatePlan = useGenerateMealPlan()
+  const [replan, setReplan] = useState<ReplanState>({ open: false })
+
+  const weekStart = startOfISOWeek(currentDate)
+  const dayDates = getDayDates(weekStart)
+
+  const today = new Date()
+  const todayName = format(today, 'EEEE').toLowerCase()
+
+  function openReplan(day: string, slot: string) {
+    setReplan({ open: true, day, slot, scope: 'single' })
+  }
+
+  function openDayReplan(day: string) {
+    setReplan({ open: true, day, scope: 'day' })
+  }
+
+  function openWeekReplan(scope: 'remainder' | 'full_week') {
+    setReplan({ open: true, scope })
+  }
+
+  // Compute daily nutrition totals
+  function getDayNutrition(dayName: string) {
+    const dayMeals = plan?.days?.[dayName] || {}
+    let cal = 0, protein = 0
+    for (const slot of SLOTS) {
+      const meal = dayMeals[slot]
+      if (meal && !meal.is_skipped) {
+        cal += meal.calories || 0
+        protein += meal.protein_g || 0
+      }
+    }
+    return { cal, protein }
+  }
+
+  const calTarget = goals?.daily_calorie_target || 2100
+  const proteinMin = goals?.protein_min_g || 127
+
+  return (
+    <div className="p-4 pb-24 md:pb-4 max-w-6xl mx-auto">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-xl font-bold text-gray-900">Meal Calendar</h1>
+          <p className="text-sm text-gray-500">Week of {format(weekStart, 'MMM d, yyyy')}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={prevWeek} className="btn-ghost p-2">
+            <ChevronLeft size={18} />
+          </button>
+          <button onClick={goToToday} className="btn-ghost text-xs px-2 py-1">
+            Today
+          </button>
+          <button onClick={nextWeek} className="btn-ghost p-2">
+            <ChevronRight size={18} />
+          </button>
+        </div>
+      </div>
+
+      {/* Week actions */}
+      <div className="flex items-center gap-2 mb-4 flex-wrap">
+        {!plan && !isLoading && (
+          <button
+            onClick={() => generatePlan.mutate(weekId)}
+            disabled={generatePlan.isPending}
+            className="btn-primary text-sm flex items-center gap-2"
+          >
+            {generatePlan.isPending ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Plus size={14} />
+            )}
+            Generate Plan
+          </button>
+        )}
+        {plan && (
+          <>
+            <button
+              onClick={() => openWeekReplan('remainder')}
+              className="btn-secondary text-xs flex items-center gap-1.5"
+            >
+              <RefreshCw size={12} /> Replan Rest of Week
+            </button>
+            <button
+              onClick={() => openWeekReplan('full_week')}
+              className="btn-ghost text-xs"
+            >
+              Replan Full Week
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Loading */}
+      {isLoading && (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 size={24} className="animate-spin text-remy-600" />
+        </div>
+      )}
+
+      {/* Empty state */}
+      {!isLoading && !plan && (
+        <div className="text-center py-16">
+          <div className="text-4xl mb-3">🍽️</div>
+          <h2 className="text-lg font-semibold text-gray-700 mb-2">No meal plan for this week</h2>
+          <p className="text-gray-500 text-sm mb-4">
+            Click "Generate Plan" to create your weekly meal plan with AI.
+          </p>
+        </div>
+      )}
+
+      {/* Calendar grid — desktop */}
+      {plan && (
+        <>
+          {/* Desktop: 7-column grid */}
+          <div className="hidden md:block">
+            <div className="grid grid-cols-7 gap-2 mb-2">
+              {DAYS.map((day, i) => (
+                <div key={day} className="text-center">
+                  <div className={`text-xs font-semibold uppercase tracking-wide
+                    ${day === todayName ? 'text-remy-600' : 'text-gray-500'}`}>
+                    {format(dayDates[i], 'EEE')}
+                  </div>
+                  <div className={`text-sm font-bold mt-0.5
+                    ${day === todayName ? 'text-remy-700' : 'text-gray-800'}`}>
+                    {format(dayDates[i], 'd')}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {SLOTS.map((slot) => (
+              <div key={slot} className="grid grid-cols-7 gap-2 mb-2">
+                {DAYS.map((day) => (
+                  <MealSlot
+                    key={`${day}-${slot}`}
+                    day={day}
+                    slot={slot}
+                    meal={plan.days?.[day]?.[slot]}
+                    weekId={weekId}
+                    onReplan={openReplan}
+                  />
+                ))}
+              </div>
+            ))}
+
+            {/* Daily nutrition row */}
+            <div className="grid grid-cols-7 gap-2 mt-3">
+              {DAYS.map((day) => {
+                const { cal, protein } = getDayNutrition(day)
+                return (
+                  <div key={day} className="space-y-1">
+                    <NutritionBar label="Cal" current={cal} target={calTarget} unit="" color="green" />
+                    <NutritionBar label="Prot" current={protein} target={proteinMin} unit="g" color="blue" />
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Mobile: stacked day cards */}
+          <div className="md:hidden space-y-4">
+            {DAYS.map((day, i) => {
+              const { cal, protein } = getDayNutrition(day)
+              return (
+                <div key={day} className={`card ${day === todayName ? 'ring-2 ring-remy-500' : ''}`}>
+                  {/* Day header */}
+                  <div className="flex items-center justify-between mb-3">
+                    <div>
+                      <span className={`text-sm font-bold ${day === todayName ? 'text-remy-700' : 'text-gray-800'}`}>
+                        {format(dayDates[i], 'EEEE')}
+                      </span>
+                      <span className="text-xs text-gray-400 ml-2">{format(dayDates[i], 'MMM d')}</span>
+                    </div>
+                    <button
+                      onClick={() => openDayReplan(day)}
+                      className="btn-ghost text-xs flex items-center gap-1"
+                    >
+                      <RefreshCw size={11} /> Replan
+                    </button>
+                  </div>
+
+                  {/* Meal slots */}
+                  <div className="space-y-2 mb-3">
+                    {SLOTS.map((slot) => (
+                      <div key={slot} className="flex items-center gap-2">
+                        <span className="text-xs text-gray-400 w-14 capitalize">{slot}</span>
+                        <div className="flex-1">
+                          <MealSlot
+                            day={day}
+                            slot={slot}
+                            meal={plan.days?.[day]?.[slot]}
+                            weekId={weekId}
+                            onReplan={openReplan}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Day nutrition */}
+                  <div className="space-y-1.5 pt-2 border-t border-gray-100">
+                    <NutritionBar label="Calories" current={cal} target={calTarget} unit="" color="green" />
+                    <NutritionBar label="Protein" current={protein} target={proteinMin} unit="g" color="blue" />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      {/* Replan modal */}
+      {replan.open && (
+        <ReplanModal
+          weekId={weekId}
+          day={replan.day}
+          slot={replan.slot}
+          scope={replan.scope}
+          onClose={() => setReplan({ open: false })}
+        />
+      )}
+    </div>
+  )
+}
