@@ -3,6 +3,9 @@ FrontendStack — S3 + CloudFront for the React PWA
 
 The React app is deployed as a static site on S3, served via CloudFront.
 CloudFront handles HTTPS, caching, and SPA routing (404 → index.html).
+
+A second CloudFront behavior routes /api/* to API Gateway so the app can
+optionally call relative /api/* URLs without CORS concerns (same domain).
 """
 import aws_cdk as cdk
 from aws_cdk import (
@@ -25,6 +28,14 @@ class FrontendStack(Stack):
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
+        # Extract the domain from the full URL using CloudFormation intrinsics.
+        # api_url is a CFN token (e.g. "https://abc.execute-api.region.amazonaws.com/"),
+        # so we cannot use Python string ops — we must use Fn.split/Fn.select.
+        # Splitting "https://abc.execute-api.region.amazonaws.com/" on "/" gives:
+        #   ["https:", "", "abc.execute-api.region.amazonaws.com", ""]
+        # Index 2 → the domain.
+        api_domain = cdk.Fn.select(2, cdk.Fn.split("/", api_url))
+
         # ── S3 Bucket — React app ──────────────────────────────────────────
         self.website_bucket = s3.Bucket(
             self, "RemyWebsite",
@@ -39,6 +50,13 @@ class FrontendStack(Stack):
         oac = cloudfront.S3OriginAccessControl(
             self, "RemyOAC",
             description="Remy frontend OAC",
+        )
+
+        # ── API Gateway origin (for /api/* behavior) ───────────────────────
+        api_origin = origins.HttpOrigin(
+            api_domain,
+            protocol_policy=cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
+            origin_ssl_protocols=[cloudfront.OriginSslPolicy.TLS_V1_2],
         )
 
         # ── CloudFront Distribution ────────────────────────────────────────
@@ -56,6 +74,19 @@ class FrontendStack(Stack):
                 origin_request_policy=cloudfront.OriginRequestPolicy.CORS_S3_ORIGIN,
                 response_headers_policy=cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
             ),
+            additional_behaviors={
+                # Route /api/* to API Gateway — no caching, all methods, forward auth header.
+                # This allows the React app to call relative /api/* URLs (same CloudFront domain)
+                # avoiding cross-origin issues entirely.
+                "/api/*": cloudfront.BehaviorOptions(
+                    origin=api_origin,
+                    viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+                    cache_policy=cloudfront.CachePolicy.CACHING_DISABLED,
+                    origin_request_policy=cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+                    allowed_methods=cloudfront.AllowedMethods.ALLOW_ALL,
+                    cached_methods=cloudfront.CachedMethods.CACHE_GET_HEAD,
+                ),
+            },
             error_responses=[
                 # SPA routing: redirect all 404s to index.html
                 cloudfront.ErrorResponse(

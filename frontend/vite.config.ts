@@ -35,16 +35,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/.*\.execute-api\..*\.amazonaws\.com\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-cache',
-              expiration: { maxEntries: 100, maxAgeSeconds: 300 },
-            },
-          },
-        ],
+        // API calls carry JWT tokens and must never be served from SW cache.
+        // Leaving runtimeCaching empty — all API requests go direct to network.
+        runtimeCaching: [],
       },
     }),
   ],

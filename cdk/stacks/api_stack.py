@@ -164,6 +164,16 @@ class ApiStack(Stack):
             integration=lambda_integration,
         )
 
+        # CORS preflight for all /api/* routes — must be unauthenticated.
+        # HTTP API's built-in CORS handler doesn't intercept OPTIONS when a
+        # matching route (ANY) exists with an authorizer, so we add an explicit
+        # OPTIONS route with no auth to handle browser preflight requests.
+        self.http_api.add_routes(
+            path="/api/{proxy+}",
+            methods=[apigwv2.HttpMethod.OPTIONS],
+            integration=lambda_integration,
+        )
+
         # All other /api/* routes require Cognito JWT
         self.http_api.add_routes(
             path="/api/{proxy+}",
