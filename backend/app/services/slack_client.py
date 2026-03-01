@@ -464,12 +464,212 @@ async def handle_recipe_command(text: str, user_id: str, response_url: str):
     await send_response_url(response_url, text_out)
 
 
+async def handle_log_food_command(text: str, user_id: str, response_url: str):
+    """Handle /log-food [food name] [calories] [protein_g].
+
+    Examples:
+      /log-food pizza slice 285 12
+      /log-food protein shake 200 30
+      /log-food chips  (no calorie info)
+    """
+    import uuid
+    from datetime import date, datetime
+    from app.db.client import get_db
+
+    if not text.strip():
+        await send_response_url(
+            response_url,
+            "Usage: `/log-food [food] [calories] [protein_g]`\n"
+            "Examples:\n"
+            "- `/log-food pizza slice 285 12`\n"
+            "- `/log-food protein shake 200 30`\n"
+            "- `/log-food chips` (no calorie info)"
+        )
+        return
+
+    # Parse: last two numeric tokens are calories and protein
+    tokens = text.strip().split()
+    calories = None
+    protein = None
+    name_tokens = list(tokens)
+
+    if len(tokens) >= 2:
+        try:
+            protein = float(tokens[-1])
+            calories = float(tokens[-2])
+            name_tokens = tokens[:-2]
+        except ValueError:
+            pass
+
+    if calories is None and len(tokens) >= 1:
+        try:
+            calories = float(tokens[-1])
+            name_tokens = tokens[:-1]
+        except ValueError:
+            pass
+
+    food_name = " ".join(name_tokens).strip("\"'") if name_tokens else text.strip()
+    today = date.today().isoformat()
+    entry_id = str(uuid.uuid4())
+    now = datetime.utcnow().isoformat()
+
+    data = {
+        "entry_id": entry_id,
+        "food_name": food_name,
+        "date": today,
+        "logged_at": now,
+        "source": "slack",
+    }
+    if calories is not None:
+        data["calories"] = calories
+    if protein is not None:
+        data["protein_g"] = protein
+
+    db = get_db()
+    await db.save_food_log_entry(today, entry_id, data)
+
+    cal_str = f"{int(calories)} cal" if calories is not None else "? cal"
+    prot_str = f" | {int(protein)}g protein" if protein is not None else ""
+    await send_response_url(
+        response_url,
+        f"Logged: *{food_name}* - {cal_str}{prot_str}\n_Saved to food log for {today}_"
+    )
+
+
+def _extract_url(text: str) -> Optional[str]:
+    """Extract the first http/https URL from a Slack message."""
+    import re
+    # Slack wraps URLs in angle brackets: <https://example.com|label> or <https://example.com>
+    match = re.search(r'<(https?://[^>|]+)', text)
+    if match:
+        return match.group(1)
+    match = re.search(r'(https?://\S+)', text)
+    return match.group(1) if match else None
+
+
+def recipe_url_prompt_message(url: str, recipe_name: str, summary: str) -> tuple[str, list]:
+    """Prompt Scott to add a parsed recipe to his meal library."""
+    blocks = [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"I found a recipe at that URL!\n\n*{recipe_name}*\n{summary}",
+            },
+        },
+        {
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "Add to Meal Library"},
+                    "action_id": "add_recipe_from_url",
+                    "value": json.dumps({"url": url, "name": recipe_name}),
+                    "style": "primary",
+                },
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "Skip"},
+                    "action_id": "skip_recipe_url",
+                    "value": url,
+                },
+            ],
+        },
+    ]
+    return f"Found recipe: {recipe_name}", blocks
+
+
+async def _parse_recipe_url(url: str) -> Optional[dict]:
+    """Fetch URL and use Claude to extract recipe details. Returns None if parsing fails."""
+    import re
+    import anthropic
+    from app.config import get_settings
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(
+                url, follow_redirects=True,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; RemyBot/1.0)"}
+            )
+            html = resp.text
+    except Exception as e:
+        logger.error(f"Failed to fetch recipe URL {url}: {e}")
+        return None
+
+    # Strip HTML tags to plain text
+    text = re.sub(r'<script[^>]*>.*?</script>', '', html, flags=re.DOTALL)
+    text = re.sub(r'<style[^>]*>.*?</style>', '', text, flags=re.DOTALL)
+    text = re.sub(r'<[^>]+>', ' ', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    text = text[:6000]
+
+    try:
+        settings = get_settings()
+        ai_client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+        msg = ai_client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=1024,
+            messages=[{
+                "role": "user",
+                "content": (
+                    "Extract recipe info from this web page text. "
+                    "Return JSON only with keys: name, description (1 sentence), "
+                    "calories_per_serving (int or null), protein_g (int or null), "
+                    "prep_time_minutes (int or null), cuisine (string or null), "
+                    "meal_type (breakfast/lunch/dinner/snack), "
+                    "ingredients (list of {name, amount, unit}), "
+                    "recipe_steps (list of strings).\n\n"
+                    f"PAGE TEXT:\n{text}"
+                ),
+            }],
+        )
+        content = msg.content[0].text.strip()
+        content = re.sub(r'^```(?:json)?\s*', '', content)
+        content = re.sub(r'\s*```$', '', content)
+        return json.loads(content)
+    except Exception as e:
+        logger.error(f"Claude recipe parse failed: {e}")
+        return None
+
+
 async def handle_event(payload: dict):
-    """Handle Slack event subscriptions."""
+    """Handle Slack event subscriptions — detect recipe URLs in app_mention/messages."""
     event = payload.get("event", {})
     event_type = event.get("type")
     logger.info(f"Slack event: {event_type}")
-    # Add event handling as needed
+
+    # Only handle messages from humans
+    if event_type not in ("app_mention", "message"):
+        return
+
+    # Skip bot messages to avoid loops
+    if event.get("bot_id") or event.get("subtype") == "bot_message":
+        return
+
+    text = event.get("text", "")
+    url = _extract_url(text)
+    if not url:
+        return
+
+    recipe = await _parse_recipe_url(url)
+    if not recipe:
+        await send_message(f"I tried to parse that URL but couldn't extract a recipe: {url}")
+        return
+
+    recipe_name = recipe.get("name", "Unknown Recipe")
+    description = recipe.get("description", "")
+    cal = recipe.get("calories_per_serving")
+    prot = recipe.get("protein_g")
+    summary_parts = []
+    if cal:
+        summary_parts.append(f"{cal} cal/serving")
+    if prot:
+        summary_parts.append(f"{prot}g protein")
+    if summary_parts:
+        description += f" - {', '.join(summary_parts)}"
+
+    text_out, blocks = recipe_url_prompt_message(url, recipe_name, description)
+    await send_message(text_out, blocks)
 
 
 async def handle_interactive_action(payload: dict):
@@ -508,3 +708,43 @@ async def handle_interactive_action(payload: dict):
 
         elif action_id == "swap_meal_prompt":
             await send_response_url(response_url, "Use /swap [day] [dinner|lunch|breakfast] to swap a meal.")
+
+        elif action_id == "add_recipe_from_url":
+            # Value is JSON with {url, name}
+            try:
+                meta = json.loads(value) if value else {}
+                url = meta.get("url", "")
+                recipe_name = meta.get("name", "")
+            except Exception:
+                url = value
+                recipe_name = ""
+
+            recipe = await _parse_recipe_url(url) if url else None
+            if recipe:
+                import uuid
+                from app.db.client import get_db
+                db = get_db()
+                meal_id = str(uuid.uuid4())
+                meal_data = {
+                    "meal_id": meal_id,
+                    "name": recipe.get("name", recipe_name),
+                    "meal_type": recipe.get("meal_type", "dinner"),
+                    "cuisine": recipe.get("cuisine") or "Other",
+                    "calories_per_serving": recipe.get("calories_per_serving"),
+                    "protein_g": recipe.get("protein_g"),
+                    "prep_time_minutes": recipe.get("prep_time_minutes"),
+                    "ingredients": recipe.get("ingredients", []),
+                    "recipe_steps": recipe.get("recipe_steps", []),
+                    "source_url": url,
+                    "source": "url",
+                }
+                await db.save_meal(meal_id, meal_data)
+                await send_response_url(
+                    response_url,
+                    f"Added *{meal_data['name']}* to your meal library!"
+                )
+            else:
+                await send_response_url(response_url, "Couldn't re-parse the recipe. Try again later.")
+
+        elif action_id == "skip_recipe_url":
+            await send_response_url(response_url, "OK, skipped!")

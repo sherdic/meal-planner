@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Loader2, Save, RefreshCw, CheckCircle } from 'lucide-react'
 import { useHealthGoals, useUpdateHealthGoals, useWeightHistory, useLogWeight, useGarminStatus, useTriggerGarminSync } from '../api/health'
 import { format } from 'date-fns'
@@ -17,6 +17,26 @@ export default function HealthGoals() {
 
   const fields = goals || {}
   const merged = { ...fields, ...form }
+
+  // Auto-populate current_weight_lbs from the most recent logged weight
+  useEffect(() => {
+    const wArr = (weights as Record<string, unknown>[] | undefined)
+    if (!wArr || wArr.length === 0) return
+    const latest = wArr[wArr.length - 1]
+    if (latest?.weight_lbs) {
+      setForm((f) => ({ ...f, current_weight_lbs: latest.weight_lbs as number }))
+    }
+  }, [weights])
+
+  // Derived: protein per kg of body weight
+  const currentWeightLbs = (merged.current_weight_lbs as number) || 0
+  const currentWeightKg = currentWeightLbs * 0.453592
+  const proteinMinGPerKg = currentWeightKg > 0
+    ? ((merged.protein_min_g as number) || 0) / currentWeightKg
+    : null
+  const proteinMaxGPerKg = currentWeightKg > 0
+    ? ((merged.protein_max_g as number) || 0) / currentWeightKg
+    : null
 
   function handleChange(key: string, val: string | number) {
     setForm((f) => ({ ...f, [key]: val }))
@@ -90,8 +110,6 @@ export default function HealthGoals() {
             { key: 'goal_weight_lbs', label: 'Goal Weight (lbs)', type: 'number' },
             { key: 'daily_calorie_target', label: 'Daily Calorie Target', type: 'number' },
             { key: 'calorie_deficit_target', label: 'Deficit (cal/day)', type: 'number' },
-            { key: 'protein_min_g', label: 'Protein Min (g)', type: 'number' },
-            { key: 'protein_max_g', label: 'Protein Max (g)', type: 'number' },
             { key: 'tdee', label: 'TDEE (cal)', type: 'number' },
           ].map(({ key, label, type }) => (
             <div key={key}>
@@ -104,6 +122,31 @@ export default function HealthGoals() {
               />
             </div>
           ))}
+          {/* Protein fields with g/kg display */}
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Protein Min (g)</label>
+            <input
+              type="number"
+              className="input"
+              value={(merged.protein_min_g as string) || ''}
+              onChange={(e) => handleChange('protein_min_g', parseFloat(e.target.value))}
+            />
+            {proteinMinGPerKg !== null && (
+              <p className="text-xs text-gray-400 mt-0.5">{proteinMinGPerKg.toFixed(1)} g/kg body weight</p>
+            )}
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Protein Max (g)</label>
+            <input
+              type="number"
+              className="input"
+              value={(merged.protein_max_g as string) || ''}
+              onChange={(e) => handleChange('protein_max_g', parseFloat(e.target.value))}
+            />
+            {proteinMaxGPerKg !== null && (
+              <p className="text-xs text-gray-400 mt-0.5">{proteinMaxGPerKg.toFixed(1)} g/kg body weight</p>
+            )}
+          </div>
         </div>
 
         <button

@@ -104,6 +104,7 @@ async def slack_commands(request: Request, background_tasks: BackgroundTasks):
         "/swap": "🔄 Swapping meal...",
         "/log-weight": "⚖️ Logging weight...",
         "/recipe": "📋 Fetching recipe...",
+        "/log-food": "🍕 Logging food...",
     }
     ack = ack_messages.get(command, "Processing...")
     return JSONResponse({"response_type": "ephemeral", "text": ack})
@@ -119,6 +120,7 @@ async def _handle_slash_command(command: str, text: str, user_id: str, response_
         handle_swap_command,
         handle_log_weight_command,
         handle_recipe_command,
+        handle_log_food_command,
     )
     handlers = {
         "/plan": handle_plan_command,
@@ -128,6 +130,7 @@ async def _handle_slash_command(command: str, text: str, user_id: str, response_
         "/swap": handle_swap_command,
         "/log-weight": handle_log_weight_command,
         "/recipe": handle_recipe_command,
+        "/log-food": handle_log_food_command,
     }
     handler = handlers.get(command)
     if handler:

@@ -52,3 +52,16 @@ export function useTogglePantryStaple() {
     },
   })
 }
+
+export function useToggleAlwaysStock() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiClient.patch(`/inventory/${id}/toggle-always-stock`)
+      return res.data
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['inventory'] })
+    },
+  })
+}

@@ -19,6 +19,7 @@ Entity PK/SK patterns:
   Reminder config     : PK=REMINDER#{name}       SK=USER#scott
   Breakfast option    : PK=BREAKFAST#{uuid}      SK=WEEKDAY | WEEKEND
   Replan status       : PK=REPLAN#{week_id}      SK=STATUS
+  Food log entry      : PK=FOODLOG#{date}        SK=ENTRY#{uuid}
 """
 import os
 from datetime import datetime, date, timedelta
@@ -317,6 +318,19 @@ class DynamoDBClient:
 
     async def list_pantry_staples(self) -> list[dict]:
         return await self.list_inventory(pantry_only=True)
+
+    # ── Food Log ───────────────────────────────────────────────────────────
+
+    async def save_food_log_entry(self, log_date: str, entry_id: str, data: dict):
+        """Save a food log entry. PK=FOODLOG#{date}, SK=ENTRY#{uuid}"""
+        self._put(f"FOODLOG#{log_date}", f"ENTRY#{entry_id}", data)
+
+    async def list_food_log(self, log_date: str) -> list[dict]:
+        """List all food log entries for a given date."""
+        return self._query(f"FOODLOG#{log_date}", sk_prefix="ENTRY#")
+
+    async def delete_food_log_entry(self, log_date: str, entry_id: str):
+        self._delete(f"FOODLOG#{log_date}", f"ENTRY#{entry_id}")
 
     # ── Weight Log ─────────────────────────────────────────────────────────
 

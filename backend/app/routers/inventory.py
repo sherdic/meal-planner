@@ -103,3 +103,15 @@ async def toggle_pantry_staple(ingredient_id: str):
     new_val = not item.get("is_pantry_staple", False)
     await db.update_inventory_field(ingredient_id, "is_pantry_staple", new_val)
     return {"ingredient_id": ingredient_id, "is_pantry_staple": new_val}
+
+
+@router.patch("/{ingredient_id}/toggle-always-stock")
+async def toggle_always_stock(ingredient_id: str):
+    """Toggle whether an item is always stocked (skips Kroger cart)."""
+    db = get_db()
+    item = await db.get_inventory_item(ingredient_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Ingredient not found")
+    new_val = not item.get("always_stock", False)
+    await db.update_inventory_field(ingredient_id, "always_stock", new_val)
+    return {"ingredient_id": ingredient_id, "always_stock": new_val}

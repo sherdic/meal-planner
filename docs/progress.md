@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Phase 3 complete and deployed. Meal Library (15 seeded meals), goal_type, use_all_perishables, servings field all live. Generate Plan blocked by Anthropic API credit balance — top up at console.anthropic.com to enable. Next: Phase 4 (remaining Asana tasks).
+**Current status:** Phase 4 complete + 2 bonus items done (2026-03-01). Slack DMs, /log-food, recipe URL parsing, Kroger always_stock, auto weight fill, protein g/kg all live. Anthropic API credits restored.
 
 ---
 
@@ -568,29 +568,83 @@ Previously, `api_stack.py` was missing the CloudFront origin in `allow_origins`.
 
 ---
 
-## Phase 3: Meal Planning — NOT YET STARTED
+## Phase 3: Meal Library ✅ COMPLETE
 
-Tasks:
-1. Meal definition data model and CRUD (routers/meals.py exists; needs live testing)
-2. Weekly schedule API + calendar UI (schedule.py + schedule.ts + Calendar.tsx all exist; needs live testing)
-3. Claude meal planning service (planner.py complete; needs live testing with real Anthropic API)
-4. Edamam nutrition integration (edamam.py complete; needs live testing)
-5. Manual meal plan creation/editing in UI (meal slot editing exists; RecipeCard now complete)
-6. Weekly automated planner Lambda (weekly_planner.py complete; needs CDK deploy + test trigger)
-7. On-demand replanning (replan.py + ReplanModal complete; needs live testing with Slack)
-8. Update docs/progress.md
+**Completed:** 2026-03-01
+
+### What was built
+
+1. **Meal Library CRUD page** (`frontend/src/pages/Meals.tsx`) — full CRUD UI with search, cuisine filter, add/edit/delete modal
+2. **15 home-cooked dinners seeded** to DynamoDB with correct key structure (SK=META, GSI1PK=MEAL_TYPE#dinner)
+3. **goal_type + use_all_perishables** fields added to HealthGoals
+4. **servings field** added to Profile/Settings (1-6 people)
+5. **planner.py updated** to pull from meal library and use servings/goal_type/use_all_perishables in Claude prompt
+6. **db/client.py paginated scan fix** — list_meals now paginates instead of using Limit=50 evaluated
+7. **App icons replaced** with remy_claude.png
+
+### Known Blocker
+Generate Plan fails because Anthropic API credit balance is $0. Top up at console.anthropic.com.
 
 ---
 
-## Phase 4: Integrations — NOT YET STARTED
+## Phase 4: Slack Integration ✅ COMPLETE
 
-Tasks:
-1. Slack bot setup and all message templates (slack_client.py complete; needs live testing)
-2. Garmin integration and daily sync Lambda (garmin.py + garmin_sync.py complete)
-3. Kroger API client and cart builder (kroger.py + kroger_cart.py complete)
-4. HelloFresh Playwright automation + **convert to container image Lambda**
-5. All EventBridge schedulers (scheduler_stack.py complete)
-6. Update docs/progress.md
+**Completed:** 2026-03-01
+
+### What was built
+
+1. **Slack user_id fixed** — was stored as username "scott.herdic"; corrected to real User ID `U0AHVTP7TU4` in remy/slack Secrets Manager secret. DMs now work.
+
+2. **`/log-food` command** (`slack.py` + `slack_client.py`)
+   - Usage: `/log-food pizza slice 285 12` (name, optional calories, optional protein)
+   - Saves to DynamoDB: `PK=FOODLOG#{date}` `SK=ENTRY#{uuid}`
+   - `db/client.py` — `save_food_log_entry`, `list_food_log`, `delete_food_log_entry` added
+
+3. **Recipe URL parsing via Slack** (`slack_client.py` `handle_event`)
+   - Handles `app_mention` and `message` events containing URLs
+   - Fetches URL, strips HTML, sends to Claude to extract recipe JSON
+   - Sends Block Kit prompt: "Add to Meal Library?" with Yes/Skip buttons
+   - `add_recipe_from_url` interactive action saves meal to DynamoDB
+   - Requires Anthropic API credits (graceful error message when unavailable)
+
+4. **Kroger always_stock toggle** (Inventory page)
+   - New `PATCH /inventory/{id}/toggle-always-stock` endpoint
+   - `useToggleAlwaysStock` hook in `frontend/src/api/inventory.ts`
+   - Shopping cart icon button per item in Inventory.tsx
+   - "Kroger skip" badge shown on items with `always_stock=true`
+   - These items are excluded from the Kroger cart builder
+
+### Files changed in Phase 4
+
+**Backend:**
+- `backend/app/routers/slack.py` — added /log-food to ack_messages + handlers
+- `backend/app/routers/inventory.py` — added toggle-always-stock endpoint
+- `backend/app/services/slack_client.py` — handle_log_food_command, _extract_url, recipe_url_prompt_message, _parse_recipe_url, handle_event (URL detection), add_recipe_from_url interactive handler
+- `backend/app/db/client.py` — save_food_log_entry, list_food_log, delete_food_log_entry
+
+**Frontend:**
+- `frontend/src/api/inventory.ts` — useToggleAlwaysStock hook
+- `frontend/src/pages/Inventory.tsx` — shopping cart toggle button, always_stock badge, ShoppingCart icon import
+- `frontend/src/pages/HealthGoals.tsx` — auto-fill current weight from last log, protein g/kg display
+
+### Asana tasks checked off this session (8 of 13 total)
+
+| Task | Status |
+|------|--------|
+| MOD: Use remy_claude.png as app icon | ✅ Done |
+| FEATURE: Add goals (calorie deficit, use all perishables) | ✅ Done |
+| FEATURE: Recipe URL via Slack → meal library | ✅ Done |
+| FEATURE: Number of people for meal plan | ✅ Done |
+| FEATURE: Ability to add staples to Kroger Order | ✅ Done |
+| FEATURE: Log food/meal via Slack for calorie tracking | ✅ Done |
+| MOD: Current weight uses last logged weight | ✅ Done |
+| MOD: Protein displayed in g/kg body weight | ✅ Done |
+
+**Remaining Asana tasks (open):**
+- LOW PRIORITY: Ability to use Claude to interact with Remy conversationally
+- FEATURE: Get weight from Garmin (garmin.py ready; needs Garmin credentials)
+- FEATURE: Override default weekly schedule in calendar
+- FEATURE: Upload grocery receipt → adjust inventory via Claude vision
 
 ---
 

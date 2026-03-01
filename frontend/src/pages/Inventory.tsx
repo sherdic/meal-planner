@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Plus, Package, Star, Loader2, Search } from 'lucide-react'
-import { useInventory, useAddInventoryItem, useAdjustInventory, useTogglePantryStaple } from '../api/inventory'
+import { Plus, Package, Star, Loader2, Search, ShoppingCart } from 'lucide-react'
+import { useInventory, useAddInventoryItem, useAdjustInventory, useTogglePantryStaple, useToggleAlwaysStock } from '../api/inventory'
 import clsx from 'clsx'
 
 type InventoryItem = {
@@ -19,6 +19,7 @@ export default function Inventory() {
   const addItem = useAddInventoryItem()
   const adjustItem = useAdjustInventory()
   const toggleStaple = useTogglePantryStaple()
+  const toggleAlwaysStock = useToggleAlwaysStock()
 
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -91,7 +92,14 @@ export default function Inventory() {
                   <Star size={12} className="text-amber-400 flex-shrink-0" fill="currentColor" />
                 )}
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-gray-800 truncate">{item.name}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-medium text-gray-800 truncate">{item.name}</span>
+                    {item.always_stock && (
+                      <span className="text-xs bg-green-50 text-green-600 border border-green-200 rounded px-1 flex-shrink-0">
+                        Kroger skip
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-gray-400">{item.quantity} {item.unit}</div>
                 </div>
               </div>
@@ -109,12 +117,24 @@ export default function Inventory() {
                 {/* Toggle staple */}
                 <button
                   onClick={() => toggleStaple.mutate(item.ingredient_id)}
+                  title={item.is_pantry_staple ? 'Pantry staple' : 'Mark as pantry staple'}
                   className={clsx(
                     'w-6 h-6 rounded-md flex items-center justify-center transition-colors',
                     item.is_pantry_staple ? 'bg-amber-100 text-amber-600' : 'bg-gray-100 text-gray-400'
                   )}
                 >
                   <Star size={11} />
+                </button>
+                {/* Toggle always stock (skip Kroger cart) */}
+                <button
+                  onClick={() => toggleAlwaysStock.mutate(item.ingredient_id)}
+                  title={item.always_stock ? 'Always stocked — skips Kroger cart' : 'Mark as always stocked (skip Kroger)'}
+                  className={clsx(
+                    'w-6 h-6 rounded-md flex items-center justify-center transition-colors',
+                    item.always_stock ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400'
+                  )}
+                >
+                  <ShoppingCart size={11} />
                 </button>
               </div>
             </div>
