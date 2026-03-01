@@ -93,6 +93,7 @@ class ComputeStack(Stack):
         construct_id: str,
         table: dynamodb.Table,
         assets_bucket: s3.Bucket,
+        cloudfront_domain: str = "",
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -106,6 +107,7 @@ class ComputeStack(Stack):
             "ASSETS_BUCKET_NAME": assets_bucket.bucket_name,
             "AWS_REGION_NAME": self.region,
             "LOG_LEVEL": "INFO",
+            **({"CLOUDFRONT_DOMAIN": cloudfront_domain} if cloudfront_domain else {}),
         }
 
         # ── Main FastAPI Lambda ────────────────────────────────────────────

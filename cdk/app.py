@@ -25,6 +25,9 @@ env = cdk.Environment(
     region=app.node.try_get_context("region") or "us-east-1",
 )
 
+# Known CloudFront domain (set after first deployment)
+CLOUDFRONT_DOMAIN = "d1t0hzpuy75st9.cloudfront.net"
+
 # Stack 1: Database (DynamoDB + S3)
 db_stack = DatabaseStack(app, "RemyDatabaseStack", env=env)
 
@@ -33,6 +36,7 @@ compute_stack = ComputeStack(
     app, "RemyComputeStack",
     table=db_stack.table,
     assets_bucket=db_stack.assets_bucket,
+    cloudfront_domain=CLOUDFRONT_DOMAIN,
     env=env,
 )
 compute_stack.add_dependency(db_stack)
@@ -41,6 +45,7 @@ compute_stack.add_dependency(db_stack)
 api_stack = ApiStack(
     app, "RemyApiStack",
     main_lambda=compute_stack.main_lambda,
+    cloudfront_domain=CLOUDFRONT_DOMAIN,
     env=env,
 )
 api_stack.add_dependency(compute_stack)

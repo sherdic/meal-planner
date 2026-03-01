@@ -22,9 +22,11 @@ class ApiStack(Stack):
         scope: Construct,
         construct_id: str,
         main_lambda: lambda_.Function,
+        cloudfront_domain: str = "",
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        self._cloudfront_domain = cloudfront_domain
 
         # ── Cognito User Pool ──────────────────────────────────────────────
         self.user_pool = cognito.UserPool(
@@ -66,15 +68,22 @@ class ApiStack(Stack):
                     cognito.OAuthScope.EMAIL,
                     cognito.OAuthScope.PROFILE,
                 ],
-                # Callback URLs — update after CloudFront domain is known
-                # For initial setup, allow localhost for development
+                # Callback URLs — localhost for development + CloudFront for production
                 callback_urls=[
                     "http://localhost:5173/callback",
                     "https://localhost:5173/callback",
+                    *(
+                        [f"https://{cloudfront_domain}/callback"]
+                        if cloudfront_domain else []
+                    ),
                 ],
                 logout_urls=[
                     "http://localhost:5173",
                     "https://localhost:5173",
+                    *(
+                        [f"https://{cloudfront_domain}"]
+                        if cloudfront_domain else []
+                    ),
                 ],
             ),
             id_token_validity=cdk.Duration.hours(1),
@@ -122,7 +131,14 @@ class ApiStack(Stack):
                     apigwv2.CorsHttpMethod.PATCH,
                     apigwv2.CorsHttpMethod.OPTIONS,
                 ],
-                allow_origins=["http://localhost:5173", "https://localhost:5173"],
+                allow_origins=[
+                    "http://localhost:5173",
+                    "https://localhost:5173",
+                    *(
+                        [f"https://{cloudfront_domain}"]
+                        if cloudfront_domain else []
+                    ),
+                ],
                 max_age=cdk.Duration.days(1),
             ),
         )
