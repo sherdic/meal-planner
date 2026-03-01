@@ -102,7 +102,7 @@ export default function Inventory() {
             {receiptParsing ? <Loader2 size={14} className="animate-spin" /> : <Receipt size={14} />}
             Receipt
           </button>
-          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleReceiptUpload} />
+          <input ref={fileInputRef} type="file" accept="image/*,application/pdf,.pdf" className="hidden" onChange={handleReceiptUpload} />
           <button onClick={() => setShowForm(true)} className="btn-primary text-sm flex items-center gap-1.5">
             <Plus size={14} /> Add
           </button>

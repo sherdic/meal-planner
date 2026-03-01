@@ -202,6 +202,9 @@ Return ONLY valid JSON matching this exact schema:
                 b_item["last_used_date"] = _day_to_date(week_id, day).isoformat()
                 await db.save_breakfast(breakfast["meal_id"], b_item)
 
+    # Tag plan with week_id before sending Slack notification
+    plan["week_id"] = week_id
+
     # Send Slack notification
     try:
         from app.services.slack_client import send_message, weekly_plan_message
@@ -211,7 +214,6 @@ Return ONLY valid JSON matching this exact schema:
         logger.error(f"Failed to send Slack notification: {e}")
 
     logger.info(f"Meal plan generated for {week_id}")
-    plan["week_id"] = week_id
     return plan
 
 

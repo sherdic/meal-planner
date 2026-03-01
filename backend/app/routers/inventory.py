@@ -124,27 +124,61 @@ async def toggle_always_stock(ingredient_id: str):
 
 @router.post("/receipt")
 async def parse_receipt(file: UploadFile = File(...)):
-    """Upload a grocery receipt image; Claude vision extracts items for inventory."""
-    image_bytes = await file.read()
-    if not image_bytes:
+    """Upload a grocery receipt image or PDF; Claude extracts items for inventory."""
+    file_bytes = await file.read()
+    if not file_bytes:
         raise HTTPException(status_code=400, detail="Empty file")
 
-    # Determine media type
-    content_type = file.content_type or "image/jpeg"
-    if content_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
-        # Try to infer from filename
-        fname = (file.filename or "").lower()
-        if fname.endswith(".png"):
-            content_type = "image/png"
-        elif fname.endswith(".webp"):
-            content_type = "image/webp"
-        else:
-            content_type = "image/jpeg"
+    # Determine if PDF or image
+    fname = (file.filename or "").lower()
+    declared_ct = (file.content_type or "").lower()
+    is_pdf = declared_ct == "application/pdf" or fname.endswith(".pdf")
 
-    b64_image = base64.standard_b64encode(image_bytes).decode()
+    if is_pdf:
+        # Claude natively reads PDFs as document blocks
+        b64_data = base64.standard_b64encode(file_bytes).decode()
+        file_block = {
+            "type": "document",
+            "source": {
+                "type": "base64",
+                "media_type": "application/pdf",
+                "data": b64_data,
+            },
+        }
+    else:
+        # Image: infer media type
+        if declared_ct in ("image/jpeg", "image/png", "image/gif", "image/webp"):
+            media_type = declared_ct
+        elif fname.endswith(".png"):
+            media_type = "image/png"
+        elif fname.endswith(".webp"):
+            media_type = "image/webp"
+        elif fname.endswith(".gif"):
+            media_type = "image/gif"
+        else:
+            media_type = "image/jpeg"
+
+        b64_data = base64.standard_b64encode(file_bytes).decode()
+        file_block = {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": media_type,
+                "data": b64_data,
+            },
+        }
 
     settings = get_settings()
     ai_client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+
+    prompt_text = (
+        "This is a grocery store receipt. Extract all food/grocery items purchased. "
+        "Return JSON only — an array of objects with keys: "
+        "name (string), quantity (number, default 1), unit (string, e.g. 'lbs', 'oz', 'count', 'pkg'), "
+        "price (number or null). "
+        "Only include actual food/grocery items, skip fees, taxes, subtotals, store services. "
+        "Example: [{\"name\": \"chicken breast\", \"quantity\": 2.5, \"unit\": \"lbs\", \"price\": 8.99}]"
+    )
 
     try:
         msg = ai_client.messages.create(
@@ -152,31 +186,11 @@ async def parse_receipt(file: UploadFile = File(...)):
             max_tokens=2048,
             messages=[{
                 "role": "user",
-                "content": [
-                    {
-                        "type": "image",
-                        "source": {
-                            "type": "base64",
-                            "media_type": content_type,
-                            "data": b64_image,
-                        },
-                    },
-                    {
-                        "type": "text",
-                        "text": (
-                            "This is a grocery store receipt. Extract all food/grocery items purchased. "
-                            "Return JSON only — an array of objects with keys: "
-                            "name (string), quantity (number, default 1), unit (string, e.g. 'lbs', 'oz', 'count', 'pkg'), "
-                            "price (number or null). "
-                            "Only include actual food/grocery items, skip fees, taxes, subtotals. "
-                            "Example: [{\"name\": \"chicken breast\", \"quantity\": 2.5, \"unit\": \"lbs\", \"price\": 8.99}]"
-                        ),
-                    },
-                ],
+                "content": [file_block, {"type": "text", "text": prompt_text}],
             }],
         )
     except anthropic.BadRequestError as e:
-        raise HTTPException(status_code=400, detail=f"Claude could not process image: {e}")
+        raise HTTPException(status_code=400, detail=f"Claude could not process file: {e}")
 
     content = msg.content[0].text.strip()
     content = re.sub(r'^```(?:json)?\s*', '', content)

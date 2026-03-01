@@ -150,15 +150,26 @@ export default function Settings() {
   const [garminEmail, setGarminEmail] = useState('')
   const [garminPassword, setGarminPassword] = useState('')
   const [garminSaved, setGarminSaved] = useState(false)
+  const [garminSaving, setGarminSaving] = useState(false)
+  const [garminError, setGarminError] = useState('')
 
   async function saveGarminCreds() {
-    await apiClient.post('/health/garmin/credentials', {
-      email: garminEmail,
-      password: garminPassword,
-    })
-    setGarminSaved(true)
-    setGarminPassword('')
-    setTimeout(() => setGarminSaved(false), 2000)
+    setGarminSaving(true)
+    setGarminError('')
+    try {
+      await apiClient.post('/health/garmin/credentials', {
+        email: garminEmail,
+        password: garminPassword,
+      })
+      setGarminSaved(true)
+      setGarminPassword('')
+      setTimeout(() => setGarminSaved(false), 3000)
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+      setGarminError(msg || 'Failed to save — check that the API is reachable.')
+    } finally {
+      setGarminSaving(false)
+    }
   }
 
   return (
@@ -326,13 +337,18 @@ export default function Settings() {
             onChange={(e) => setGarminPassword(e.target.value)}
           />
         </div>
+        {garminError && (
+          <p className="text-xs text-red-500 mt-2">{garminError}</p>
+        )}
         <button
           onClick={saveGarminCreds}
-          disabled={!garminEmail || !garminPassword}
+          disabled={!garminEmail || !garminPassword || garminSaving}
           className="btn-primary mt-3 text-sm flex items-center gap-2"
         >
           {garminSaved ? (
             <><CheckCircle size={14} /> Saved!</>
+          ) : garminSaving ? (
+            <><Loader2 size={14} className="animate-spin" /> Saving...</>
           ) : (
             <><Save size={14} /> Save Garmin Credentials</>
           )}
