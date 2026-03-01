@@ -117,3 +117,70 @@ async def get_garmin_day(sync_date: str):
     if not data:
         raise HTTPException(status_code=404, detail="No Garmin data for this date")
     return data
+
+
+@router.post("/nutrition-summary")
+async def send_nutrition_summary():
+    """Compute this week's nutrition totals and send a Slack summary."""
+    from datetime import date
+    from app.db.client import get_db
+    from app.services.slack_client import send_message
+
+    db = get_db()
+    today = date.today()
+    year, week, _ = today.isocalendar()
+    week_id = f"{year}-W{week:02d}"
+
+    plan = await db.get_meal_plan(week_id)
+    goals = await db.get_health_goals() or {}
+    cal_target = goals.get("daily_calorie_target", 2100)
+    protein_min = goals.get("protein_min_g", 127)
+
+    DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    SLOTS = ["breakfast", "lunch", "dinner"]
+
+    day_totals = []
+    week_cal = 0
+    week_prot = 0
+    days_tracked = 0
+
+    for day in DAYS:
+        day_meals = plan.get("days", {}).get(day, {}) if plan else {}
+        cal = prot = 0
+        has_data = False
+        for slot in SLOTS:
+            meal = day_meals.get(slot)
+            if meal and not meal.get("is_skipped"):
+                cal += meal.get("calories", 0) or 0
+                prot += meal.get("protein_g", 0) or 0
+                has_data = True
+        if has_data:
+            day_totals.append((day[:3].title(), cal, prot))
+            week_cal += cal
+            week_prot += prot
+            days_tracked += 1
+
+    if not day_totals:
+        await send_message(f"📊 No meal data found for week {week_id}. Generate a plan first!")
+        return {"sent": False, "reason": "no data"}
+
+    avg_cal = week_cal // days_tracked if days_tracked else 0
+    avg_prot = week_prot // days_tracked if days_tracked else 0
+
+    rows = "\n".join(
+        f"  {d}: {c} cal / {p}g prot" for d, c, p in day_totals
+    )
+    cal_status = "✅" if avg_cal <= cal_target + 100 else "⚠️"
+    prot_status = "✅" if avg_prot >= protein_min else "⚠️"
+
+    text = (
+        f"📊 *Week {week_id} Nutrition Summary*\n\n"
+        f"{rows}\n\n"
+        f"*Averages:*\n"
+        f"  {cal_status} Calories: {avg_cal} / {cal_target} target\n"
+        f"  {prot_status} Protein: {avg_prot}g / {protein_min}g min\n"
+        f"  Days tracked: {days_tracked}/7"
+    )
+
+    await send_message(text)
+    return {"sent": True, "week_id": week_id, "days_tracked": days_tracked}
