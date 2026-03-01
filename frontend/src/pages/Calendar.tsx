@@ -5,6 +5,8 @@ import { useWeekStore } from '../store/weekStore'
 import { useMealPlan, useGenerateMealPlan } from '../api/meals'
 import { useHealthGoals } from '../api/health'
 import { useWeekSchedule, useUpdateDaySchedule, type DaySchedule } from '../api/schedule'
+import { apiClient } from '../api/client'
+import { useQueryClient } from '@tanstack/react-query'
 import MealSlot from '../components/MealSlot'
 import NutritionBar from '../components/NutritionBar'
 import ReplanModal from '../components/ReplanModal'
@@ -38,8 +40,28 @@ export default function Calendar() {
   const { data: weekSchedule } = useWeekSchedule(weekId)
   const updateDaySchedule = useUpdateDaySchedule()
   const generatePlan = useGenerateMealPlan()
+  const qc = useQueryClient()
   const [replan, setReplan] = useState<ReplanState>({ open: false })
   const [recipe, setRecipe] = useState<RecipeState>({ open: false })
+
+  async function markCooked(day: string, slot: string) {
+    await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { is_cooked: true })
+    qc.invalidateQueries({ queryKey: ['meal-plan', weekId] })
+  }
+
+  async function skipSlot(day: string, slot: string) {
+    await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { is_skipped: true })
+    qc.invalidateQueries({ queryKey: ['meal-plan', weekId] })
+  }
+
+  async function rateMeal(day: string, slot: string, rating: number) {
+    const meal = plan?.days?.[day]?.[slot]
+    if (!meal?.meal_id) return
+    await apiClient.post(`/preferences/ratings/${meal.meal_id}`, {
+      rating,
+      meal_name: meal.meal_name,
+    })
+  }
 
   function getDaySchedule(day: string): DaySchedule {
     return weekSchedule?.days?.[day] ?? { home_for_lunch: false, home_for_dinner: true, lunch_guest_count: 0, dinner_guest_count: 0 }
@@ -223,6 +245,9 @@ export default function Calendar() {
                     weekId={weekId}
                     onReplan={openReplan}
                     onViewRecipe={openRecipe}
+                    onMarkCooked={markCooked}
+                    onSkip={skipSlot}
+                    onRate={rateMeal}
                   />
                 ))}
               </div>
@@ -297,6 +322,9 @@ export default function Calendar() {
                             weekId={weekId}
                             onReplan={openReplan}
                             onViewRecipe={openRecipe}
+                            onMarkCooked={markCooked}
+                            onSkip={skipSlot}
+                            onRate={rateMeal}
                           />
                         </div>
                       </div>

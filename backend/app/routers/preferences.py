@@ -40,6 +40,7 @@ class MealRating(BaseModel):
     rating: int = Field(..., ge=1, le=5)
     notes: Optional[str] = None
     date: Optional[str] = None
+    meal_name: Optional[str] = None  # stored for display purposes
 
 
 @router.get("/")
@@ -74,12 +75,14 @@ async def list_ratings(
 async def rate_meal(meal_id: str, rating: MealRating):
     from datetime import date
     db = get_db()
-    meal = await db.get_meal(meal_id)
-    if not meal:
-        raise HTTPException(status_code=404, detail="Meal not found")
     rating_date = rating.date or date.today().isoformat()
     data = rating.model_dump()
     data["meal_id"] = meal_id
     data["date"] = rating_date
+    # If meal_name not provided, try to look it up
+    if not data.get("meal_name"):
+        meal = await db.get_meal(meal_id)
+        if meal:
+            data["meal_name"] = meal.get("name", meal_id)
     await db.save_meal_rating(meal_id, rating_date, data)
     return data

@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { RotateCcw, MoreVertical, Check, X, ChevronRight } from 'lucide-react'
+import { RotateCcw, MoreVertical, Check, X, ChevronRight, Star } from 'lucide-react'
 import clsx from 'clsx'
 
 interface MealSlotProps {
   day: string
   slot: 'breakfast' | 'lunch' | 'dinner'
   meal?: {
+    meal_id?: string
     meal_name?: string
     source?: string
     calories?: number
@@ -19,6 +20,7 @@ interface MealSlotProps {
   onMarkCooked?: (day: string, slot: string) => void
   onSkip?: (day: string, slot: string) => void
   onViewRecipe?: (day: string, slot: string) => void
+  onRate?: (day: string, slot: string, rating: number) => void
 }
 
 const SOURCE_STYLES: Record<string, string> = {
@@ -37,9 +39,11 @@ const SOURCE_EMOJI: Record<string, string> = {
 }
 
 export default function MealSlot({
-  day, slot, meal, onReplan, onMarkCooked, onSkip, onViewRecipe,
+  day, slot, meal, onReplan, onMarkCooked, onSkip, onViewRecipe, onRate,
 }: MealSlotProps) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [ratingOpen, setRatingOpen] = useState(false)
+  const [hoverStar, setHoverStar] = useState(0)
 
   const source = meal?.source || 'empty'
   const slotStyle = SOURCE_STYLES[source] || 'bg-white'
@@ -99,7 +103,7 @@ export default function MealSlot({
             {menuOpen && (
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-                <div className="absolute right-0 top-6 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-36 text-xs">
+                <div className="absolute right-0 top-6 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-40 text-xs">
                   {onViewRecipe && (
                     <button
                       className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2"
@@ -116,6 +120,14 @@ export default function MealSlot({
                       <Check size={12} /> Mark Cooked
                     </button>
                   )}
+                  {onRate && meal.is_cooked && (
+                    <button
+                      className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2 text-amber-600"
+                      onClick={() => { setRatingOpen(true); setMenuOpen(false) }}
+                    >
+                      <Star size={12} /> Rate Meal
+                    </button>
+                  )}
                   {onReplan && (
                     <button
                       className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2 text-blue-700"
@@ -124,7 +136,7 @@ export default function MealSlot({
                       <RotateCcw size={12} /> Replan
                     </button>
                   )}
-                  {onSkip && (
+                  {onSkip && !meal.is_skipped && (
                     <button
                       className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2 text-gray-500"
                       onClick={() => { onSkip(day, slot); setMenuOpen(false) }}
@@ -138,6 +150,35 @@ export default function MealSlot({
           </div>
         )}
       </div>
+
+      {/* Inline star rating popup */}
+      {ratingOpen && onRate && (
+        <div className="absolute inset-x-0 bottom-0 z-30 bg-white border border-amber-200 rounded-lg p-2 shadow-lg">
+          <p className="text-[10px] text-gray-500 mb-1.5">Rate this meal:</p>
+          <div className="flex items-center justify-between">
+            <div className="flex gap-0.5">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <button
+                  key={s}
+                  onMouseEnter={() => setHoverStar(s)}
+                  onMouseLeave={() => setHoverStar(0)}
+                  onClick={() => { onRate(day, slot, s); setRatingOpen(false); setHoverStar(0) }}
+                  className="p-0.5"
+                >
+                  <Star
+                    size={16}
+                    className={s <= (hoverStar || 0) ? 'text-amber-400' : 'text-gray-200'}
+                    fill={s <= (hoverStar || 0) ? 'currentColor' : 'none'}
+                  />
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setRatingOpen(false)} className="text-gray-300 hover:text-gray-500 ml-2">
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
