@@ -279,6 +279,20 @@ npm run dev
 
 **Kroger "invalid_request: redirect_uri did not match"** — The redirect URI registered in the Kroger Developer Portal must exactly match the value in `kroger.py`: `https://we4lru4mb9.execute-api.us-east-1.amazonaws.com/api/auth/kroger/callback`
 
+**All API calls fail with "Failed to fetch" / no network error shown** — This is almost certainly a CORS preflight (OPTIONS) failure, not a network failure. The HTTP API Gateway `ANY /api/{proxy+}` route with a JWT authorizer intercepts OPTIONS preflight requests and returns 401, which the browser treats as a hard network error. Confirm with: `curl -v -X OPTIONS https://we4lru4mb9.execute-api.us-east-1.amazonaws.com/api/profile -H "Origin: https://d1t0hzpuy75st9.cloudfront.net" -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: authorization"`. If you see `HTTP/2 401`, you need the explicit OPTIONS route:
+```bash
+aws apigatewayv2 create-route \
+  --api-id we4lru4mb9 \
+  --route-key "OPTIONS /api/{proxy+}" \
+  --target "integrations/1rvm5kr" \
+  --authorization-type NONE
+```
+(Get the integration ID via `aws apigatewayv2 get-integrations --api-id we4lru4mb9`.) The CDK code in `api_stack.py` already includes this fix.
+
+**API calls return 503 or `transferSize: 0` in performance entries** — The Vite PWA service worker may be intercepting API calls. If `vite.config.ts` had a `runtimeCaching` rule for `execute-api.amazonaws.com`, the Workbox `NetworkFirst` handler can return synthetic 503s from an empty cache. Fix: remove all `runtimeCaching` entries for API URLs, rebuild the frontend (`npm run build`), redeploy, and clear the old SW in the browser: open DevTools → Application → Service Workers → Unregister.
+
+**`/api/*` returns HTML (`<!doctype html>`) instead of JSON** — CloudFront is routing the request to S3 instead of API Gateway. The `FrontendStack` CDK code adds a `/api/*` behavior pointing to API Gateway, but if you deployed an older version, CloudFront only has the S3 origin. Fix: redeploy `RemyFrontendStack` or manually add the behavior via `aws cloudfront update-distribution`.
+
 **Docker SSL error during CDK bundling** (`ssl.SSLError: [SSL] record layer failure`) — Intermittent Docker Desktop on Windows SSL failure during pip install. Workaround: download the existing Lambda zip, patch the changed files, and re-upload via S3:
 
 ```bash

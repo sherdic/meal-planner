@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Phase 2 complete. All core data layer, profile API, RecipeCard, schedule hooks, and remy.png favicon/icons done. Begin Phase 3 next.
+**Current status:** Phase 2 complete and fully deployed/verified in production. All four original issues (profile, schedule, calendar, reminders) confirmed working at `https://d1t0hzpuy75st9.cloudfront.net`. Begin Phase 3 next.
 
 ---
 
@@ -477,6 +477,94 @@ self.http_api.add_routes(
 - `frontend/src/pages/Settings.tsx` — Profile + Default Schedule sections added
 - `backend/app/main.py` — profile router registered
 - `backend/app/services/garmin.py` — docstring fix
+
+---
+
+## Post-Phase-2 Deployment Fixes (2026-03-01)
+
+Production verification session found and resolved three layered issues that caused all API calls to fail silently. The app now fully works in production.
+
+### 1. API Gateway CORS OPTIONS Preflight → 401 (Root Cause)
+
+**Symptom:** `fetch()` from the browser threw `TypeError: Failed to fetch` for all API calls. Looked like a network error, not an auth error.
+
+**Root cause:** HTTP API Gateway routes defined as `ANY /api/{proxy+}` with a JWT authorizer intercept OPTIONS requests too. When a browser makes a cross-origin request with an `Authorization` header, it first sends an OPTIONS preflight. API Gateway ran the JWT authorizer on the preflight, returning 401. The browser then blocked the actual request entirely.
+
+**Diagnosis:** `curl -X OPTIONS` revealed `HTTP/2 401` even though the CORS headers were present. The CORS headers being returned by a 401 is misleading — the browser still blocks the request.
+
+**Fix:** Added an explicit `OPTIONS /api/{proxy+}` route with `authorization_type=NONE` before the `ANY` catch-all route. HTTP API matches the most specific method first, so OPTIONS requests bypass JWT auth.
+
+Applied live via:
+```bash
+aws apigatewayv2 create-route \
+  --api-id we4lru4mb9 \
+  --route-key "OPTIONS /api/{proxy+}" \
+  --target "integrations/1rvm5kr" \
+  --authorization-type NONE
+```
+
+**CDK fix:** `cdk/stacks/api_stack.py` — added explicit OPTIONS route before the JWT-authorized ANY route.
+
+---
+
+### 2. Service Worker Intercepting API Calls → 503
+
+**Symptom:** Even after CORS was fixed, performance API showed API calls completing in ~82ms but with `transferSize: 0`. Some returned 503.
+
+**Root cause:** `vite.config.ts` had a Workbox `runtimeCaching` rule for all `execute-api.amazonaws.com` URLs using the `NetworkFirst` strategy. When the Workbox service worker intercepted JWT-authenticated requests and encountered an error (the CORS preflight failure above was also causing SW errors), `NetworkFirst` fell back to the empty cache and returned a synthetic 503.
+
+**Fix:** Removed the `runtimeCaching` entry entirely from `vite.config.ts`. API calls with JWT tokens must never go through a service worker cache — the SW has no auth context and caching JWT-authenticated responses is a security risk.
+
+```typescript
+workbox: {
+  globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+  // API calls carry JWT tokens and must never be served from SW cache.
+  runtimeCaching: [],
+},
+```
+
+Cleared the old SW from the browser manually, rebuilt frontend, redeployed.
+
+**CDK/build fix:** `frontend/vite.config.ts` — `runtimeCaching: []`.
+
+---
+
+### 3. CloudFront Missing /api/* Behavior (Discovered Along the Way)
+
+**Symptom:** Direct fetch to `https://d1t0hzpuy75st9.cloudfront.net/api/profile` returned 200 but with `<!doctype html>` body — the S3 index.html.
+
+**Root cause:** The app's `VITE_API_URL` is the API Gateway URL (direct), so this wasn't the primary failure mode. But it meant any relative `/api/*` URL would hit S3 via CloudFront and get `index.html` served back (due to the 404→200 error response config), making debugging extremely confusing.
+
+**Fix:** Added an API Gateway origin and `/api/*` cache behavior to CloudFront:
+- `CachingDisabled` policy — API responses must never be cached at the edge
+- `AllViewerExceptHostHeader` origin request policy — forwards Authorization header, not the CloudFront hostname
+- All HTTP methods allowed
+
+Applied live via `aws cloudfront update-distribution`.
+
+**CDK fix:** `cdk/stacks/frontend_stack.py` — added `api_origin` (HttpOrigin) and `additional_behaviors={"/api/*": ...}`. Used `cdk.Fn.select(2, cdk.Fn.split("/", api_url))` to extract the domain from the CFN token URL.
+
+---
+
+### CORS Configuration Also Updated
+
+Previously, `api_stack.py` was missing the CloudFront origin in `allow_origins`. This was fixed in the previous deployment session (via `aws apigatewayv2 update-api`). The CDK code already reflects this (cloudfront_domain parameter flows through).
+
+### Live Changes Applied This Session
+
+| Change | Method |
+|--------|--------|
+| Added `OPTIONS /api/{proxy+}` route (no auth) | `aws apigatewayv2 create-route` |
+| Removed SW API caching, rebuilt frontend | `npm run build` + `aws s3 sync` + CloudFront invalidation |
+| Added CloudFront `/api/*` → API Gateway behavior | `aws cloudfront update-distribution` |
+| Lambda env var `CLOUDFRONT_DOMAIN` set | `aws lambda update-function-configuration` |
+
+### Verified Working in Production
+
+- ✅ Profile (Name, Timezone) loads and persists
+- ✅ Default Weekly Schedule loads and persists
+- ✅ Calendar shows meal plan for Week of Feb 23, 2026 (2026-W09)
+- ✅ Reminders show: Kroger Order, HelloFresh Review, Weight Log
 
 ---
 
