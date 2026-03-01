@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Phase 1 complete. Begin Phase 2 next.
+**Current status:** Phase 1 complete + deployed. Third-party integrations (Slack, Kroger) working. Begin Phase 2 next.
 
 ---
 
@@ -118,13 +118,13 @@
 ### Known Issues / TODOs for Future Phases
 
 - [ ] HelloFresh Lambda should be converted to container image (CDK compute_stack.py)
-- [ ] `hmac.new()` in `slack.py` line ~36 should be `hmac.HMAC()` or `hmac.new()` (Python stdlib)
 - [ ] `RecipeCard.tsx` and `WeeklySchedule.tsx` components referenced in spec but not yet created (Phase 3)
 - [ ] `manifest.json` in `public/` not yet created (handled by Vite PWA plugin inline, but a fallback file should exist)
 - [ ] PWA icons (192x192, 512x512, apple-touch-icon) need to be generated and placed in `frontend/public/icons/`
 - [ ] No `.env.example` file yet for frontend
 - [ ] `frontend/src/api/schedule.ts` not yet created (needed for Phase 3 calendar schedule UI)
-- [ ] Kronos OAuth redirect URI in `kroger.py` hardcodes `remy-app.example.com` — must be updated after deploy
+- [x] ~~`hmac.new()` in `slack.py`~~ — not a real bug; real issue was challenge check order (fixed in deployment session)
+- [x] ~~Kroger OAuth redirect URI hardcodes `remy-app.example.com`~~ — updated to actual API Gateway URL
 
 ### Files Created in Phase 1
 
@@ -246,6 +246,164 @@ to cut cost from ~$5.60/month to ~$2.40/month.
 - Fixed `S3OriginAccessControl` in `frontend_stack.py` — removed `signing_behavior` / `signing_protocol` args not supported in aws-cdk-lib 2.240.0
 - Fixed empty-string placeholder secrets in `bootstrap.sh` (AWS requires min length 1) — now uses `"PENDING"`
 - Added required-field validation to `read_secret()` in `bootstrap.sh` — loops until non-empty input
+
+---
+
+## Deployment Session Fixes (2026-02-28)
+
+Infrastructure deployed successfully. The following bugs were found and fixed during live testing.
+
+### 1. Slack URL Verification Challenge Failure
+
+**Symptom:** Slack Event Subscriptions showed "Your URL didn't respond with the value of the challenge parameter."
+
+**Root cause:** `backend/app/routers/slack.py` called `_get_verified_body()` (HMAC signature check) *before* checking for the `url_verification` challenge type. During initial Slack verification, the signing secret may not yet be loaded, causing a 403 before the challenge response could be returned.
+
+**Fix:** Moved the `url_verification` check to the top of the handler, before any signature verification. The Slack challenge is now returned immediately; all real events are verified normally afterward.
+
+```python
+@router.post("/events")
+async def slack_events(request: Request, background_tasks: BackgroundTasks):
+    body = await request.body()
+    payload = json.loads(body)
+    # URL verification challenge — respond BEFORE signature check
+    if payload.get("type") == "url_verification":
+        return JSONResponse({"challenge": payload["challenge"]})
+    # Verify HMAC for all real events
+    if not _verify_slack_signature(body, timestamp, signature):
+        raise HTTPException(status_code=403, detail="Invalid Slack signature")
+    ...
+```
+
+**File:** `backend/app/routers/slack.py`
+
+---
+
+### 2. Lambda `No module named 'fastapi'` — Missing pip install in CDK
+
+**Symptom:** Every Lambda invocation returned HTTP 500 with `No module named 'fastapi'` in CloudWatch.
+
+**Root cause:** `lambda_.Code.from_asset("../backend")` only zips the source directory; it never runs `pip install`, so no third-party dependencies were included.
+
+**Fix:** Added a `_backend_code()` helper in `compute_stack.py` using CDK `BundlingOptions` to run `pip install` inside the official Lambda Docker image before packaging:
+
+```python
+def _backend_code() -> lambda_.AssetCode:
+    return lambda_.Code.from_asset(
+        _BACKEND_DIR,
+        bundling=cdk.BundlingOptions(
+            image=lambda_.Runtime.PYTHON_3_12.bundling_image,
+            user="root",
+            command=[
+                "bash", "-c",
+                "pip install -r requirements.txt -t /asset-output --quiet"
+                " --retries 5 --timeout 60"
+                " && cp -au . /asset-output",
+            ],
+        ),
+    )
+```
+
+All 7 Lambda functions now use `code=_backend_code()`.
+
+**File:** `cdk/stacks/compute_stack.py`
+
+---
+
+### 3. Docker SSL Bundling Failures (Windows Workaround)
+
+**Symptom:** CDK bundling intermittently failed with `ssl.SSLError: [SSL] record layer failure (_ssl.c:2580)` during `pip install` inside Docker Desktop on Windows.
+
+**Workaround (when Docker SSL fails):** Download the existing Lambda zip, patch files, re-zip, upload to S3, update Lambda directly:
+
+```bash
+# Download current zip
+aws lambda get-function --function-name remy-main \
+  --query 'Code.Location' --output text | xargs curl -o /tmp/lambda.zip
+
+# Extract, patch files, re-zip
+cd /tmp && mkdir lambda_patch && cd lambda_patch
+unzip ../lambda.zip
+# Edit files as needed...
+zip -r ../lambda_patched.zip .
+
+# Upload via S3 (zip is ~94MB, over Lambda's 50MB direct limit)
+aws s3 cp /tmp/lambda_patched.zip s3://remy-frontend-777952611262/lambda-patch.zip
+aws lambda update-function-code \
+  --function-name remy-main \
+  --s3-bucket remy-frontend-777952611262 \
+  --s3-key lambda-patch.zip
+```
+
+Note: Must also re-zip with the Lambda Python venv's `zipfile` module if the system Python is 3.14+ (some dependencies require Rust to compile natively).
+
+**Alternative:** Deploy only the API stack (no bundling): `cdk deploy RemyApiStack --require-approval never --exclusively`
+
+---
+
+### 4. Kroger OAuth Returns 401 — Route Protected by Cognito
+
+**Symptom:** Navigating to `/api/auth/kroger` returned `{"message":"Unauthorized"}`.
+
+**Root cause:** The catch-all `/api/{proxy+}` route in `api_stack.py` has a Cognito JWT authorizer. The Kroger OAuth flow is a browser redirect (no JWT), so it was being rejected.
+
+**Fix:** Added explicit unauthenticated routes for the Kroger OAuth endpoints *before* the catch-all:
+
+```python
+# Kroger OAuth redirect endpoints — no JWT (browser redirect flow)
+self.http_api.add_routes(
+    path="/api/auth/kroger",
+    methods=[apigwv2.HttpMethod.GET],
+    integration=lambda_integration,
+)
+self.http_api.add_routes(
+    path="/api/auth/kroger/callback",
+    methods=[apigwv2.HttpMethod.GET],
+    integration=lambda_integration,
+)
+```
+
+**File:** `cdk/stacks/api_stack.py`
+
+---
+
+### 5. Kroger OAuth — REDIRECT_URI and Scope
+
+**Issues fixed in `backend/app/services/kroger.py`:**
+
+1. **REDIRECT_URI** — Updated from placeholder `remy-app.example.com` to actual API Gateway URL:
+   ```python
+   REDIRECT_URI = "https://we4lru4mb9.execute-api.us-east-1.amazonaws.com/api/auth/kroger/callback"
+   ```
+   This value must also be registered exactly in the Kroger Developer Portal under "Redirect URIs".
+
+2. **OAuth scope** — `product.compact cart.basic:write` caused Kroger's OAuth UI to show "technical difficulties". Root cause: Kroger's OAuth flow requires `profile.compact` to identify the user during authorization, even if you only need cart access. Working scope:
+   ```python
+   "scope": "profile.compact cart.basic:write"
+   ```
+
+**Status:** Kroger OAuth completes successfully. Refresh token is saved to `remy/kroger` Secrets Manager secret and auto-populates on future cart builds.
+
+---
+
+### 6. Slack App Home — "Sending messages to this app has been turned off"
+
+**Fix:** No code change. In the Slack App settings → App Home → enable **"Allow users to send Slash commands and messages from the messages tab"**. This enables DM-style messaging with the bot.
+
+---
+
+### Deployed Resource IDs (for reference)
+
+| Resource | Value |
+|----------|-------|
+| API Gateway URL | `https://we4lru4mb9.execute-api.us-east-1.amazonaws.com` |
+| CloudFront URL | `https://d1t0hzpuy75st9.cloudfront.net` |
+| CloudFront Distribution ID | `E1O4DGLSFOW17V` |
+| S3 Website Bucket | `remy-frontend-777952611262` |
+| Cognito User Pool ID | `us-east-1_x5wW2beN4` |
+| Cognito App Client ID | `3sisgckvfjteggsvcjkrmoan6j` |
+| Cognito Domain | `remy-app.auth.us-east-1.amazoncognito.com` |
+| DynamoDB Table | `remy-main` |
 
 ---
 

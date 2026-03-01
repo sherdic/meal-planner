@@ -25,6 +25,29 @@ from constructs import Construct
 import os
 
 
+# Absolute path to backend/ (relative to this file: cdk/stacks/ → ../../backend)
+_BACKEND_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "backend")
+)
+
+
+def _backend_code() -> lambda_.AssetCode:
+    """Return a Lambda Code asset with pip-installed dependencies bundled in."""
+    return lambda_.Code.from_asset(
+        _BACKEND_DIR,
+        bundling=cdk.BundlingOptions(
+            image=lambda_.Runtime.PYTHON_3_12.bundling_image,
+            user="root",
+            command=[
+                "bash", "-c",
+                "pip install -r requirements.txt -t /asset-output --quiet"
+                " --retries 5 --timeout 60"
+                " && cp -au . /asset-output",
+            ],
+        ),
+    )
+
+
 # Secrets that all Lambda functions need read access to
 ALL_SECRET_ARNS_PATTERN = "arn:aws:secretsmanager:*:*:secret:remy/*"
 
@@ -114,7 +137,7 @@ class ComputeStack(Stack):
             function_name="remy-main",
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler="app.main.handler",
-            code=lambda_.Code.from_asset("../backend"),
+            code=_backend_code(),
             role=main_role,
             memory_size=512,
             timeout=Duration.seconds(30),
@@ -130,7 +153,7 @@ class ComputeStack(Stack):
             function_name="remy-weekly-planner",
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler="lambdas.weekly_planner.handler",
-            code=lambda_.Code.from_asset("../backend"),
+            code=_backend_code(),
             role=planner_role,
             memory_size=512,
             timeout=Duration.minutes(5),
@@ -150,7 +173,7 @@ class ComputeStack(Stack):
             function_name="remy-hellofresh-selector",
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler="lambdas.hellofresh_selector.handler",
-            code=lambda_.Code.from_asset("../backend"),
+            code=_backend_code(),
             role=hf_role,
             memory_size=1024,
             timeout=Duration.minutes(10),
@@ -166,7 +189,7 @@ class ComputeStack(Stack):
             function_name="remy-kroger-cart",
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler="lambdas.kroger_cart.handler",
-            code=lambda_.Code.from_asset("../backend"),
+            code=_backend_code(),
             role=kroger_role,
             memory_size=256,
             timeout=Duration.minutes(5),
@@ -182,7 +205,7 @@ class ComputeStack(Stack):
             function_name="remy-garmin-sync",
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler="lambdas.garmin_sync.handler",
-            code=lambda_.Code.from_asset("../backend"),
+            code=_backend_code(),
             role=garmin_role,
             memory_size=256,
             timeout=Duration.minutes(3),
@@ -198,7 +221,7 @@ class ComputeStack(Stack):
             function_name="remy-inventory-depletion",
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler="lambdas.inventory_depletion.handler",
-            code=lambda_.Code.from_asset("../backend"),
+            code=_backend_code(),
             role=inv_role,
             memory_size=256,
             timeout=Duration.minutes(3),
@@ -214,7 +237,7 @@ class ComputeStack(Stack):
             function_name="remy-reminder-sender",
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler="lambdas.reminder_sender.handler",
-            code=lambda_.Code.from_asset("../backend"),
+            code=_backend_code(),
             role=reminder_role,
             memory_size=256,
             timeout=Duration.minutes(1),

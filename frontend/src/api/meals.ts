@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from './client'
-import { format, getISOWeek, getYear } from 'date-fns'
+import { getISOWeek, getYear } from 'date-fns'
 
 export function currentWeekId(date = new Date()): string {
   const year = getYear(date)

@@ -37,7 +37,7 @@ const SOURCE_EMOJI: Record<string, string> = {
 }
 
 export default function MealSlot({
-  day, slot, meal, weekId, onReplan, onMarkCooked, onSkip, onViewRecipe,
+  day, slot, meal, onReplan, onMarkCooked, onSkip, onViewRecipe,
 }: MealSlotProps) {
   const [menuOpen, setMenuOpen] = useState(false)
 

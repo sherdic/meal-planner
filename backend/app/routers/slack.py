@@ -53,14 +53,19 @@ async def _get_verified_body(request: Request) -> bytes:
 @router.post("/events")
 async def slack_events(request: Request, background_tasks: BackgroundTasks):
     """Handle Slack event subscriptions (URL verification + events)."""
-    body = await _get_verified_body(request)
+    body = await request.body()
     payload = json.loads(body)
 
-    # URL verification challenge (one-time during app setup)
+    # URL verification challenge — respond before signature check.
+    # Slack sends this during initial app setup to prove URL ownership.
     if payload.get("type") == "url_verification":
         return JSONResponse({"challenge": payload["challenge"]})
 
-    event_type = payload.get("event", {}).get("type")
+    # Verify signature for all real events
+    timestamp = request.headers.get("X-Slack-Request-Timestamp", "")
+    signature = request.headers.get("X-Slack-Signature", "")
+    if not _verify_slack_signature(body, timestamp, signature):
+        raise HTTPException(status_code=403, detail="Invalid Slack signature")
 
     # Route events to background handler — must respond within 3 seconds
     background_tasks.add_task(_handle_slack_event, payload)

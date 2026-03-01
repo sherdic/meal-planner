@@ -52,7 +52,7 @@ export default function Ratings() {
                 <p className="text-xs text-gray-400 mt-0.5">
                   {r.date ? format(new Date(r.date as string), 'MMM d, yyyy') : '—'}
                 </p>
-                {r.notes && <p className="text-xs text-gray-600 mt-1 italic">"{r.notes as string}"</p>}
+                {!!r.notes && <p className="text-xs text-gray-600 mt-1 italic">"{r.notes as string}"</p>}
               </div>
               <StarRating rating={(r.rating as number) || 0} />
             </div>

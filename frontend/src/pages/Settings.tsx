@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../api/client'
-import { Save, Loader2, Bell, User, Link } from 'lucide-react'
+import { Save, Loader2, Bell, Link } from 'lucide-react'
 
 export default function Settings() {
   const qc = useQueryClient()

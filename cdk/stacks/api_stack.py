@@ -136,6 +136,18 @@ class ApiStack(Stack):
             # No authorizer — Slack verified by HMAC in the handler
         )
 
+        # Kroger OAuth redirect endpoints — no JWT (browser redirect flow)
+        self.http_api.add_routes(
+            path="/api/auth/kroger",
+            methods=[apigwv2.HttpMethod.GET],
+            integration=lambda_integration,
+        )
+        self.http_api.add_routes(
+            path="/api/auth/kroger/callback",
+            methods=[apigwv2.HttpMethod.GET],
+            integration=lambda_integration,
+        )
+
         # All other /api/* routes require Cognito JWT
         self.http_api.add_routes(
             path="/api/{proxy+}",

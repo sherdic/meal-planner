@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useAuthenticator } from '@aws-amplify/ui-react'
 import {
   CalendarDays, Heart, Coffee, Package,
-  Star, Settings, ChevronRight, LogOut
+  Star, Settings, LogOut
 } from 'lucide-react'
 import clsx from 'clsx'
 

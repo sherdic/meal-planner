@@ -18,7 +18,7 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 KROGER_BASE_URL = "https://api.kroger.com/v1"
-REDIRECT_URI = "https://remy-app.example.com/api/auth/kroger/callback"  # Update after deploy
+REDIRECT_URI = "https://we4lru4mb9.execute-api.us-east-1.amazonaws.com/api/auth/kroger/callback"
 
 
 def _get_app_token() -> str:
@@ -84,7 +84,7 @@ def get_kroger_auth_url() -> str:
         "response_type": "code",
         "client_id": settings.kroger_client_id,
         "redirect_uri": REDIRECT_URI,
-        "scope": "product.compact cart.basic:write",
+        "scope": "profile.compact cart.basic:write",
     }
     return f"{KROGER_BASE_URL}/connect/oauth2/authorize?{urlencode(params)}"
 

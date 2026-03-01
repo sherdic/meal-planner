@@ -24,7 +24,7 @@ interface ReplanState {
 
 export default function Calendar() {
   const { weekId, currentDate, nextWeek, prevWeek, goToToday } = useWeekStore()
-  const { data: plan, isLoading, error } = useMealPlan(weekId)
+  const { data: plan, isLoading } = useMealPlan(weekId)
   const { data: goals } = useHealthGoals()
   const generatePlan = useGenerateMealPlan()
   const [replan, setReplan] = useState<ReplanState>({ open: false })
