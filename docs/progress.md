@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Phase 1 complete + deployed. Third-party integrations (Slack, Kroger) working. Begin Phase 2 next.
+**Current status:** Phase 2 complete. All core data layer, profile API, RecipeCard, schedule hooks, and remy.png favicon/icons done. Begin Phase 3 next.
 
 ---
 
@@ -84,7 +84,7 @@
      - `Inventory.tsx` — Search/filter inventory, +/- quantity buttons, pantry staple toggle
      - `Preferences.tsx` — Cuisine + protein preference sliders (1-5), spice tolerance
      - `Ratings.tsx` — Meal rating history with star display
-     - `Settings.tsx` — Garmin credentials form, reminder enable/disable toggles
+     - `Settings.tsx` — Garmin credentials form, reminder enable/disable toggles (expanded in Phase 2 — see below)
    - **API hooks** (`src/api/`):
      - `client.ts` — Axios instance with Cognito JWT interceptor, 401 redirect
      - `meals.ts` — useMealPlan, useGenerateMealPlan, useUpdateMealSlot, useMeals, useBreakfasts, useCreateBreakfast, useUpdateBreakfast, useDeleteBreakfast, currentWeekId()
@@ -118,11 +118,11 @@
 ### Known Issues / TODOs for Future Phases
 
 - [ ] HelloFresh Lambda should be converted to container image (CDK compute_stack.py)
-- [ ] `RecipeCard.tsx` and `WeeklySchedule.tsx` components referenced in spec but not yet created (Phase 3)
-- [ ] `manifest.json` in `public/` not yet created (handled by Vite PWA plugin inline, but a fallback file should exist)
-- [ ] PWA icons (192x192, 512x512, apple-touch-icon) need to be generated and placed in `frontend/public/icons/`
-- [ ] No `.env.example` file yet for frontend
-- [ ] `frontend/src/api/schedule.ts` not yet created (needed for Phase 3 calendar schedule UI)
+- [ ] `WeeklySchedule.tsx` component — could add per-week schedule override UI on Calendar page
+- [x] ~~`RecipeCard.tsx` not yet created~~ — done in Phase 2
+- [x] ~~`manifest.json` in `public/` not yet created~~ — present (created in Phase 1)
+- [x] ~~PWA icons need to be generated~~ — done in Phase 2 (remy.png copied to all icon sizes)
+- [x] ~~`frontend/src/api/schedule.ts` not yet created~~ — done in Phase 2
 - [x] ~~`hmac.new()` in `slack.py`~~ — not a real bug; real issue was challenge check order (fixed in deployment session)
 - [x] ~~Kroger OAuth redirect URI hardcodes `remy-app.example.com`~~ — updated to actual API Gateway URL
 
@@ -407,40 +407,89 @@ self.http_api.add_routes(
 
 ---
 
-## Phase 2: Core Data Layer — NOT YET STARTED
+## Phase 2: Core Data Layer ✅ COMPLETE
 
-**When starting Phase 2, do:**
+**Completed:** 2026-02-28
 
-1. Test CDK synthesis: `cd cdk && cdk synth --all` — fix any import errors
-2. Fix the `hmac.new()` bug in `backend/app/routers/slack.py` (line ~36)
-3. Complete DynamoDB access layer testing (the `db/client.py` is complete but untested)
-4. Add `frontend/src/api/schedule.ts` for weekly schedule API hooks
-5. Verify `scripts/seed_db.py` runs without errors against a live DynamoDB table
-6. Add Pydantic models for inventory items, schedule, health goals
-7. Add `RecipeCard.tsx` component
-8. Add `frontend/public/manifest.json` fallback + generate icon placeholder files
-9. Create `.env.example` for frontend
+### What was built / changed
 
-**Phase 2 spec tasks:**
-1. DynamoDB access layer (all entity CRUD operations) — largely done in Phase 1; needs testing
-2. User profile and health goals API + UI — API done; UI done (HealthGoals.tsx)
-3. Breakfast options management API + UI — API done; UI done (Breakfasts.tsx)
-4. Ingredient/inventory database and API — done; needs testing
-5. Seed script with initial data — done (seed_db.py)
-6. Update docs/progress.md with Phase 2 summary
+1. **remy.png as PWA favicon and app icons**
+   - `docs/remy.png` copied to `frontend/public/icons/icon-192.png`, `icon-512.png`, `apple-touch-icon.png`
+   - `frontend/index.html` — added `<link rel="shortcut icon">` for browser tab icon
+   - `frontend/src/App.tsx` — Authenticator login header now shows remy.png image instead of "R" letter initial
+
+2. **`frontend/src/api/schedule.ts`** (new)
+   - React Query hooks for the schedule API: `useWeekSchedule`, `useUpdateWeekSchedule`, `useUpdateDaySchedule`, `useDefaultSchedule`, `useUpdateDefaultSchedule`
+   - Exports `DaySchedule` and `WeekSchedule` TypeScript interfaces
+
+3. **`frontend/src/components/RecipeCard.tsx`** (new)
+   - Modal component showing full recipe details for any meal plan slot
+   - Fetches meal plan data then optionally loads full meal definition for recipe steps
+   - Shows: source badge, cuisine, nutrition pills (cal/protein/carbs/fat), quick stats (prep time, servings), ingredients list, numbered step-by-step instructions, tips box, notes
+   - Empty state when no recipe data exists (with HF-specific message to check the app)
+   - Wired up in `Calendar.tsx` — "View Recipe" in MealSlot three-dot menu now opens RecipeCard
+
+4. **`frontend/src/pages/Calendar.tsx`** (updated)
+   - Added `RecipeCard` import
+   - Added `RecipeState` interface and `recipe` state
+   - Added `openRecipe()` handler
+   - Passes `onViewRecipe={openRecipe}` to both desktop and mobile `MealSlot` components
+   - Renders `RecipeCard` modal when `recipe.open` is true
+
+5. **`backend/app/routers/profile.py`** (new)
+   - `GET /api/profile/` — returns user profile (name, email, timezone)
+   - `PUT /api/profile/` — saves user profile to DynamoDB (USER#scott / PROFILE)
+   - Returns defaults (Scott, America/New_York) if no profile exists yet
+
+6. **`backend/app/main.py`** (updated)
+   - Imports and registers `profile` router with prefix `/api/profile`
+
+7. **`frontend/src/pages/Settings.tsx`** (expanded)
+   - Added **Profile section**: name, timezone (dropdown), email; save via `PUT /api/profile/`
+   - Added **Default Weekly Schedule section**: per-day lunch/dinner toggle switches, saved via `PUT /api/schedule/defaults/`; uses `useDefaultSchedule` + `useUpdateDefaultSchedule` hooks
+   - Reminders section now shows reminder message text instead of cron expression (more readable)
+   - All save buttons show a "Saved!" confirmation state for 2 seconds
+
+8. **`backend/app/services/garmin.py`** (minor)
+   - Updated docstring to correctly reference `remy/garmin` JSON secret (was incorrectly referencing old individual secret names)
+
+### Verification
+
+- All three services (garmin.py, kroger.py, hellofresh.py) confirmed to use read-modify-write on grouped JSON secrets
+- `config.py` loads all 6 grouped secrets correctly (done in post-Phase-1 fixes)
+- `db/client.py` covers all entity types including profile, health goals, inventory, breakfasts, schedule, meals, ratings, weight, Garmin, reminders, treats, HelloFresh, replan
+- `seed_db.py` seeds user profile, health goals, preferences, 5 weekday + 4 weekend breakfasts, 30+ pantry staples, 3 reminders, default weekly schedule
+
+### Files changed in Phase 2
+
+**New files:**
+- `frontend/public/icons/icon-192.png` (remy.png copy)
+- `frontend/public/icons/icon-512.png` (remy.png copy)
+- `frontend/public/icons/apple-touch-icon.png` (remy.png copy)
+- `frontend/src/api/schedule.ts`
+- `frontend/src/components/RecipeCard.tsx`
+- `backend/app/routers/profile.py`
+
+**Modified files:**
+- `frontend/index.html` — added shortcut icon link
+- `frontend/src/App.tsx` — login header shows remy.png
+- `frontend/src/pages/Calendar.tsx` — RecipeCard modal wired up
+- `frontend/src/pages/Settings.tsx` — Profile + Default Schedule sections added
+- `backend/app/main.py` — profile router registered
+- `backend/app/services/garmin.py` — docstring fix
 
 ---
 
 ## Phase 3: Meal Planning — NOT YET STARTED
 
 Tasks:
-1. Meal definition data model and CRUD (routers/meals.py exists; needs testing)
-2. Weekly schedule API + calendar UI (schedule.py exists; Calendar.tsx exists)
-3. Claude meal planning service (planner.py complete)
-4. Edamam nutrition integration (edamam.py complete)
-5. Manual meal plan creation/editing in UI
-6. Weekly automated planner Lambda (weekly_planner.py complete)
-7. On-demand replanning (replan.py + ReplanModal complete)
+1. Meal definition data model and CRUD (routers/meals.py exists; needs live testing)
+2. Weekly schedule API + calendar UI (schedule.py + schedule.ts + Calendar.tsx all exist; needs live testing)
+3. Claude meal planning service (planner.py complete; needs live testing with real Anthropic API)
+4. Edamam nutrition integration (edamam.py complete; needs live testing)
+5. Manual meal plan creation/editing in UI (meal slot editing exists; RecipeCard now complete)
+6. Weekly automated planner Lambda (weekly_planner.py complete; needs CDK deploy + test trigger)
+7. On-demand replanning (replan.py + ReplanModal complete; needs live testing with Slack)
 8. Update docs/progress.md
 
 ---

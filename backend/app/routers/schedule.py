@@ -1,6 +1,9 @@
 """
 Schedule router — Weekly schedule configuration (home for lunch/dinner toggles,
 guest counts, default schedule).
+
+Route ordering matters: /defaults/ must be registered BEFORE /{week_id} so
+FastAPI doesn't greedily match "defaults" as a week_id value.
 """
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -27,6 +30,28 @@ class DefaultSchedule(BaseModel):
     """Scott's default weekly schedule — applied automatically to new weeks."""
     days: dict[str, DaySchedule]
 
+
+# ── Default schedule FIRST — must come before /{week_id} ──────────────────
+
+@router.get("/defaults/")
+async def get_default_schedule():
+    """Get Scott's default weekly schedule."""
+    db = get_db()
+    defaults = await db.get_default_schedule()
+    return {"defaults": defaults}
+
+
+@router.put("/defaults/")
+async def update_default_schedule(schedule: DefaultSchedule):
+    """Update Scott's default weekly schedule."""
+    db = get_db()
+    await db.save_default_schedule({
+        day: sched.model_dump() for day, sched in schedule.days.items()
+    })
+    return {"updated": True}
+
+
+# ── Week-specific schedule (dynamic segment) — must come AFTER /defaults/ ──
 
 @router.get("/{week_id}")
 async def get_week_schedule(week_id: str):
@@ -56,21 +81,3 @@ async def update_day_schedule(week_id: str, day: str, sched: DaySchedule):
     db = get_db()
     await db.update_day_in_schedule(week_id, day, sched.model_dump())
     return {"week_id": week_id, "day": day, "updated": True}
-
-
-@router.get("/defaults/")
-async def get_default_schedule():
-    """Get Scott's default weekly schedule."""
-    db = get_db()
-    defaults = await db.get_default_schedule()
-    return {"defaults": defaults}
-
-
-@router.put("/defaults/")
-async def update_default_schedule(schedule: DefaultSchedule):
-    """Update Scott's default weekly schedule."""
-    db = get_db()
-    await db.save_default_schedule({
-        day: sched.model_dump() for day, sched in schedule.days.items()
-    })
-    return {"updated": True}

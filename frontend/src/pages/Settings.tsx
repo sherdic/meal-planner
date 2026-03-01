@@ -1,20 +1,111 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../api/client'
-import { Save, Loader2, Bell, Link } from 'lucide-react'
+import { useDefaultSchedule, useUpdateDefaultSchedule, type DaySchedule } from '../api/schedule'
+import { Save, Loader2, Bell, Link, User, Calendar, CheckCircle } from 'lucide-react'
+
+const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+const DAY_LABELS: Record<string, string> = {
+  monday: 'Mon', tuesday: 'Tue', wednesday: 'Wed', thursday: 'Thu',
+  friday: 'Fri', saturday: 'Sat', sunday: 'Sun',
+}
+
+// ── Default schedule toggle component ─────────────────────────────────────
+
+function ScheduleToggle({
+  checked,
+  onChange,
+}: {
+  checked: boolean
+  onChange: (v: boolean) => void
+}) {
+  return (
+    <label className="relative inline-flex items-center cursor-pointer">
+      <input
+        type="checkbox"
+        className="sr-only peer"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer
+                     peer-checked:after:translate-x-full peer-checked:after:border-white
+                     after:content-[''] after:absolute after:top-[2px] after:left-[2px]
+                     after:bg-white after:border-gray-300 after:border after:rounded-full
+                     after:h-4 after:w-4 after:transition-all peer-checked:bg-remy-600" />
+    </label>
+  )
+}
 
 export default function Settings() {
   const qc = useQueryClient()
-  const { data: reminders, isLoading } = useQuery({
+
+  // ── Reminders ────────────────────────────────────────────────────────────
+  const { data: reminders, isLoading: remindersLoading } = useQuery({
     queryKey: ['reminders'],
     queryFn: async () => (await apiClient.get('/reminders/')).data.reminders,
   })
-
   const toggleReminder = useMutation({
     mutationFn: async (name: string) => (await apiClient.patch(`/reminders/${name}/toggle`)).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['reminders'] }),
   })
 
+  // ── User profile ──────────────────────────────────────────────────────────
+  const { data: profile, isLoading: profileLoading } = useQuery({
+    queryKey: ['profile'],
+    queryFn: async () => (await apiClient.get('/profile/')).data,
+  })
+  const saveProfile = useMutation({
+    mutationFn: async (data: Record<string, string>) =>
+      (await apiClient.put('/profile/', data)).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['profile'] }),
+  })
+  const [profileForm, setProfileForm] = useState<Record<string, string>>({})
+  const [profileSaved, setProfileSaved] = useState(false)
+  const mergedProfile: Record<string, unknown> = { ...(profile || {}), ...profileForm }
+
+  async function handleSaveProfile() {
+    await saveProfile.mutateAsync(mergedProfile as Record<string, string>)
+    setProfileSaved(true)
+    setProfileForm({})
+    setTimeout(() => setProfileSaved(false), 2000)
+  }
+
+  // ── Default weekly schedule ───────────────────────────────────────────────
+  const { data: defaultSchedule } = useDefaultSchedule()
+  const updateDefaultSchedule = useUpdateDefaultSchedule()
+  const [scheduleForm, setScheduleForm] = useState<Record<string, Partial<DaySchedule>>>({})
+  const [scheduleSaved, setScheduleSaved] = useState(false)
+
+  function getDay(day: string): DaySchedule {
+    const isWeekend = day === 'saturday' || day === 'sunday'
+    const base: DaySchedule = defaultSchedule?.[day] || {
+      home_for_lunch: isWeekend,
+      home_for_dinner: true,
+      lunch_guest_count: 0,
+      dinner_guest_count: 0,
+    }
+    return { ...base, ...(scheduleForm[day] || {}) }
+  }
+
+  function setDayField(day: string, field: keyof DaySchedule, value: boolean | number) {
+    setScheduleForm(prev => ({
+      ...prev,
+      [day]: { ...(prev[day] || {}), [field]: value },
+    }))
+  }
+
+  async function handleSaveSchedule() {
+    const days: Record<string, DaySchedule> = {}
+    for (const day of DAYS) {
+      days[day] = getDay(day)
+    }
+    await updateDefaultSchedule.mutateAsync(days)
+    setScheduleForm({})
+    setScheduleSaved(true)
+    setTimeout(() => setScheduleSaved(false), 2000)
+  }
+
+  // ── Garmin credentials ────────────────────────────────────────────────────
   const [garminEmail, setGarminEmail] = useState('')
   const [garminPassword, setGarminPassword] = useState('')
   const [garminSaved, setGarminSaved] = useState(false)
@@ -33,14 +124,138 @@ export default function Settings() {
     <div className="p-4 max-w-2xl mx-auto pb-24 md:pb-4">
       <h1 className="text-xl font-bold text-gray-900 mb-6">Settings</h1>
 
-      {/* Garmin Connect */}
+      {/* ── User Profile ─────────────────────────────────────────────────── */}
+      <div className="card mb-4">
+        <div className="flex items-center gap-2 mb-4">
+          <User size={16} className="text-gray-600" />
+          <h2 className="font-semibold text-gray-800">Profile</h2>
+        </div>
+
+        {profileLoading ? (
+          <Loader2 size={16} className="animate-spin text-remy-600" />
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Name</label>
+                <input
+                  className="input"
+                  value={(mergedProfile.name as string) || ''}
+                  onChange={(e) => setProfileForm(f => ({ ...f, name: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Timezone</label>
+                <select
+                  className="input"
+                  value={(mergedProfile.timezone as string) || 'America/New_York'}
+                  onChange={(e) => setProfileForm(f => ({ ...f, timezone: e.target.value }))}
+                >
+                  <option value="America/New_York">Eastern (ET)</option>
+                  <option value="America/Chicago">Central (CT)</option>
+                  <option value="America/Denver">Mountain (MT)</option>
+                  <option value="America/Los_Angeles">Pacific (PT)</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Email</label>
+              <input
+                type="email"
+                className="input"
+                value={(mergedProfile.email as string) || ''}
+                onChange={(e) => setProfileForm(f => ({ ...f, email: e.target.value }))}
+              />
+            </div>
+            <button
+              onClick={handleSaveProfile}
+              disabled={saveProfile.isPending}
+              className="btn-primary text-sm flex items-center gap-2"
+            >
+              {profileSaved ? (
+                <><CheckCircle size={14} /> Saved!</>
+              ) : saveProfile.isPending ? (
+                <><Loader2 size={14} className="animate-spin" /> Saving...</>
+              ) : (
+                <><Save size={14} /> Save Profile</>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ── Default Weekly Schedule ────────────────────────────────────────── */}
+      <div className="card mb-4">
+        <div className="flex items-center gap-2 mb-1">
+          <Calendar size={16} className="text-gray-600" />
+          <h2 className="font-semibold text-gray-800">Default Weekly Schedule</h2>
+        </div>
+        <p className="text-xs text-gray-500 mb-4">
+          Which meals to plan each day. Applied automatically to new weeks.
+        </p>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                <th className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide pb-2 pr-4">Day</th>
+                <th className="text-center text-xs font-medium text-gray-500 uppercase tracking-wide pb-2 px-3">Lunch</th>
+                <th className="text-center text-xs font-medium text-gray-500 uppercase tracking-wide pb-2 px-3">Dinner</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {DAYS.map((day) => {
+                const d = getDay(day)
+                const isWeekend = day === 'saturday' || day === 'sunday'
+                return (
+                  <tr key={day} className={isWeekend ? 'bg-amber-50/30' : ''}>
+                    <td className="py-2 pr-4 font-medium text-gray-700">{DAY_LABELS[day]}</td>
+                    <td className="py-2 px-3 text-center">
+                      <div className="flex justify-center">
+                        <ScheduleToggle
+                          checked={d.home_for_lunch}
+                          onChange={(v) => setDayField(day, 'home_for_lunch', v)}
+                        />
+                      </div>
+                    </td>
+                    <td className="py-2 px-3 text-center">
+                      <div className="flex justify-center">
+                        <ScheduleToggle
+                          checked={d.home_for_dinner}
+                          onChange={(v) => setDayField(day, 'home_for_dinner', v)}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <button
+          onClick={handleSaveSchedule}
+          disabled={updateDefaultSchedule.isPending}
+          className="btn-primary text-sm flex items-center gap-2 mt-4"
+        >
+          {scheduleSaved ? (
+            <><CheckCircle size={14} /> Saved!</>
+          ) : updateDefaultSchedule.isPending ? (
+            <><Loader2 size={14} className="animate-spin" /> Saving...</>
+          ) : (
+            <><Save size={14} /> Save Schedule</>
+          )}
+        </button>
+      </div>
+
+      {/* ── Garmin Connect ────────────────────────────────────────────────── */}
       <div className="card mb-4">
         <div className="flex items-center gap-2 mb-4">
           <Link size={16} className="text-gray-600" />
           <h2 className="font-semibold text-gray-800">Garmin Connect</h2>
         </div>
         <p className="text-xs text-gray-500 mb-3">
-          Connect your Garmin account for automatic calorie adjustment based on daily activity.
+          Enables automatic calorie adjustment based on daily Garmin activity data.
         </p>
         <div className="space-y-2">
           <input
@@ -63,31 +278,35 @@ export default function Settings() {
           disabled={!garminEmail || !garminPassword}
           className="btn-primary mt-3 text-sm flex items-center gap-2"
         >
-          {garminSaved ? '✓ Saved!' : <><Save size={14} /> Save Garmin Credentials</>}
+          {garminSaved ? (
+            <><CheckCircle size={14} /> Saved!</>
+          ) : (
+            <><Save size={14} /> Save Garmin Credentials</>
+          )}
         </button>
       </div>
 
-      {/* Reminders */}
+      {/* ── Reminders ─────────────────────────────────────────────────────── */}
       <div className="card">
         <div className="flex items-center gap-2 mb-4">
           <Bell size={16} className="text-gray-600" />
           <h2 className="font-semibold text-gray-800">Reminders</h2>
         </div>
 
-        {isLoading && <Loader2 size={16} className="animate-spin text-remy-600" />}
+        {remindersLoading && <Loader2 size={16} className="animate-spin text-remy-600" />}
 
-        {!isLoading && (reminders as unknown[] || []).length === 0 && (
+        {!remindersLoading && ((reminders as unknown[] || []).length === 0) && (
           <p className="text-sm text-gray-500">No reminders configured.</p>
         )}
 
         <div className="space-y-3">
           {((reminders as Record<string, unknown>[]) || []).map((r) => (
-            <div key={r.name as string} className="flex items-center justify-between">
-              <div>
+            <div key={r.name as string} className="flex items-center justify-between gap-3">
+              <div className="flex-1">
                 <p className="text-sm font-medium text-gray-800">{r.name as string}</p>
-                <p className="text-xs text-gray-400">{r.cron_expression as string}</p>
+                <p className="text-xs text-gray-400 mt-0.5">{r.message as string}</p>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
+              <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
                 <input
                   type="checkbox"
                   className="sr-only peer"

@@ -1,8 +1,8 @@
 """
 Garmin Connect integration using the garminconnect library.
 
-Authentication: email/password stored in Secrets Manager as remy/garmin-credentials
-Session caching: stored as remy/garmin-session-token to avoid re-auth on every sync
+Authentication: email/password stored in Secrets Manager under remy/garmin JSON secret.
+Session caching: session_token field within remy/garmin secret — avoids re-auth on every sync.
 """
 import json
 import logging

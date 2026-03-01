@@ -7,6 +7,7 @@ import { useHealthGoals } from '../api/health'
 import MealSlot from '../components/MealSlot'
 import NutritionBar from '../components/NutritionBar'
 import ReplanModal from '../components/ReplanModal'
+import RecipeCard from '../components/RecipeCard'
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const SLOTS = ['breakfast', 'lunch', 'dinner'] as const
@@ -22,12 +23,19 @@ interface ReplanState {
   scope?: 'single' | 'day' | 'remainder' | 'full_week'
 }
 
+interface RecipeState {
+  open: boolean
+  day?: string
+  slot?: string
+}
+
 export default function Calendar() {
   const { weekId, currentDate, nextWeek, prevWeek, goToToday } = useWeekStore()
   const { data: plan, isLoading } = useMealPlan(weekId)
   const { data: goals } = useHealthGoals()
   const generatePlan = useGenerateMealPlan()
   const [replan, setReplan] = useState<ReplanState>({ open: false })
+  const [recipe, setRecipe] = useState<RecipeState>({ open: false })
 
   const weekStart = startOfISOWeek(currentDate)
   const dayDates = getDayDates(weekStart)
@@ -45,6 +53,10 @@ export default function Calendar() {
 
   function openWeekReplan(scope: 'remainder' | 'full_week') {
     setReplan({ open: true, scope })
+  }
+
+  function openRecipe(day: string, slot: string) {
+    setRecipe({ open: true, day, slot })
   }
 
   // Compute daily nutrition totals
@@ -167,6 +179,7 @@ export default function Calendar() {
                     meal={plan.days?.[day]?.[slot]}
                     weekId={weekId}
                     onReplan={openReplan}
+                    onViewRecipe={openRecipe}
                   />
                 ))}
               </div>
@@ -220,6 +233,7 @@ export default function Calendar() {
                             meal={plan.days?.[day]?.[slot]}
                             weekId={weekId}
                             onReplan={openReplan}
+                            onViewRecipe={openRecipe}
                           />
                         </div>
                       </div>
@@ -246,6 +260,16 @@ export default function Calendar() {
           slot={replan.slot}
           scope={replan.scope}
           onClose={() => setReplan({ open: false })}
+        />
+      )}
+
+      {/* Recipe modal */}
+      {recipe.open && recipe.day && recipe.slot && (
+        <RecipeCard
+          weekId={weekId}
+          day={recipe.day}
+          slot={recipe.slot}
+          onClose={() => setRecipe({ open: false })}
         />
       )}
     </div>

@@ -25,6 +25,7 @@ from app.routers import (
     reminders,
     replan,
     auth,
+    profile,
 )
 
 # ── Logging ────────────────────────────────────────────────────────────────
@@ -106,6 +107,7 @@ app.include_router(slack.router, prefix="/api/slack", tags=["slack"])
 app.include_router(preferences.router, prefix="/api/preferences", tags=["preferences"])
 app.include_router(reminders.router, prefix="/api/reminders", tags=["reminders"])
 app.include_router(replan.router, prefix="/api/replan", tags=["replan"])
+app.include_router(profile.router, prefix="/api/profile", tags=["profile"])
 
 
 # ── Lambda Handler ─────────────────────────────────────────────────────────

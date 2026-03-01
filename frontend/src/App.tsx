@@ -36,9 +36,11 @@ export default function App() {
         Header() {
           return (
             <div className="flex flex-col items-center pt-8 pb-4">
-              <div className="w-16 h-16 bg-remy-600 rounded-2xl flex items-center justify-center mb-3">
-                <span className="text-white text-2xl font-bold">R</span>
-              </div>
+              <img
+                src="/icons/icon-192.png"
+                alt="Remy"
+                className="w-16 h-16 rounded-2xl mb-3 object-cover shadow-sm"
+              />
               <h1 className="text-2xl font-bold text-gray-900">Remy</h1>
               <p className="text-gray-500 text-sm mt-1">Your meal planning assistant</p>
             </div>
