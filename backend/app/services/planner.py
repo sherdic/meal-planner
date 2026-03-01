@@ -54,6 +54,7 @@ async def generate_meal_plan(week_id: str) -> dict:
     logger.info(f"Generating meal plan for {week_id}")
 
     # Gather context
+    profile = await db.get_user_profile() or {}
     goals = await db.get_health_goals() or {}
     prefs = await db.get_user_preferences() or {}
     schedule_days = await db.get_week_schedule(week_id) or await db.get_default_schedule() or {}
@@ -63,9 +64,13 @@ async def generate_meal_plan(week_id: str) -> dict:
     ratings = await db.list_meal_ratings(limit=100)
     breakfasts_weekday = await db.list_breakfasts(schedule_type="WEEKDAY")
     breakfasts_weekend = await db.list_breakfasts(schedule_type="WEEKEND")
+    meal_library = await db.list_meals(limit=100)
     treat_history = await db.get_last_n_treats(10)
     current_weight = goals.get("current_weight_lbs", 175)
     goal_weight = goals.get("goal_weight_lbs", 165)
+    servings = profile.get("servings", 2)
+    goal_type = goals.get("goal_type", "lose_weight")
+    use_all_perishables = goals.get("use_all_perishables", False)
 
     # Determine treat category for this week
     last_treat = treat_history[0] if treat_history else None
@@ -73,11 +78,20 @@ async def generate_meal_plan(week_id: str) -> dict:
     last_idx = TREAT_CATEGORIES.index(last_category) if last_category in TREAT_CATEGORIES else -1
     next_category = TREAT_CATEGORIES[(last_idx + 1) % len(TREAT_CATEGORIES)]
 
+    goal_descriptions = {
+        "lose_weight": "calorie deficit — prioritize volume, fiber, high protein to stay full",
+        "maintain": "balanced macros at TDEE — sustainable, nutritious variety",
+        "build_muscle": "slight calorie surplus — maximize protein, strength-supporting meals",
+    }
+    goal_desc = goal_descriptions.get(goal_type, goal_descriptions["lose_weight"])
+
     prompt = f"""
 You are Remy, a meal planning assistant for Scott. Generate a complete weekly meal plan for {week_id}.
 
 ## Scott's Profile
+- Cooking for: {servings} people
 - Current weight: {current_weight} lbs | Goal weight: {goal_weight} lbs
+- Primary goal: {goal_type} — {goal_desc}
 - Daily calorie target: {goals.get('daily_calorie_target', 2100)} net calories
 - Protein target: {goals.get('protein_min_g', 127)}-{goals.get('protein_max_g', 175)}g/day
 - Carb/fat split: {goals.get('carb_pct', 40)}% carbs, {goals.get('fat_pct', 30)}% fat (protein priority)
@@ -85,6 +99,7 @@ You are Remy, a meal planning assistant for Scott. Generate a complete weekly me
 - Weeknight prep: target 20-30 min, hard max 45 min
 - Weekend prep: up to 60-90 min OK
 - Cooking enjoyment: High
+{"- IMPORTANT: Prioritize meals that use the perishable inventory items listed below." if use_all_perishables else ""}
 
 ## Weekly Schedule
 {json.dumps(schedule_days, indent=2)}
@@ -98,6 +113,14 @@ Note: Only plan meals for days/slots where Scott is home (home_for_dinner=true, 
 
 ## Pantry Staples (always available)
 {', '.join(p.get('name', '') for p in pantry[:20])}
+
+## Meal Library (home-cooked dinners available — prefer these for home-cooked slots)
+{json.dumps([{
+    'id': m.get('meal_id'), 'name': m.get('name'),
+    'cuisine': m.get('cuisine'), 'prep_time': m.get('prep_time_minutes'),
+    'calories_per_serving': m.get('calories_per_serving'), 'protein_g': m.get('protein_g'),
+    'servings': m.get('servings'),
+} for m in meal_library], indent=2)}
 
 ## Breakfast Options
 Weekday: {json.dumps([{
@@ -127,6 +150,7 @@ Weekend: {json.dumps([{
 - 3 meals / 2 servings each, delivered Monday
 - Cook one serving night-of, reheat second serving next night (auto-leftover)
 - Map HelloFresh meals to: Monday dinner, Wednesday dinner, Friday dinner (or as best fits schedule)
+- If no HelloFresh meals are in the library yet, choose 3 home-cooked dinners for those slots instead
 
 ## Diversity Rules (ENFORCE THESE)
 - No protein source (chicken/beef/pork/fish/plant) used more than 3x per week

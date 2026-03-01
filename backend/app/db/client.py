@@ -205,12 +205,22 @@ class DynamoDBClient:
             )
             items = [_deserialize(i) for i in resp.get("Items", [])]
         else:
-            # Scan with filter — acceptable for small tables
+            # Scan with filter — paginate to ensure all meals are returned
             filter_expr = Attr("SK").eq("META") & Attr("PK").begins_with("MEAL#")
             if cuisine:
                 filter_expr = filter_expr & Attr("cuisine").eq(cuisine)
-            resp = self._table.scan(FilterExpression=filter_expr, Limit=limit)
-            items = [_deserialize(i) for i in resp.get("Items", [])]
+            items = []
+            scan_kwargs: dict = {"FilterExpression": filter_expr}
+            while True:
+                resp = self._table.scan(**scan_kwargs)
+                items.extend(_deserialize(i) for i in resp.get("Items", []))
+                if len(items) >= limit:
+                    items = items[:limit]
+                    break
+                last_key = resp.get("LastEvaluatedKey")
+                if not last_key:
+                    break
+                scan_kwargs["ExclusiveStartKey"] = last_key
         return items
 
     # ── Meal Ratings ───────────────────────────────────────────────────────

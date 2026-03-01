@@ -49,6 +49,41 @@ export default function HealthGoals() {
       {/* Goals form */}
       <div className="card mb-6">
         <h2 className="font-semibold text-gray-800 mb-4">Nutrition Targets</h2>
+        {/* Goal type */}
+        <div className="mb-4">
+          <label className="block text-xs font-medium text-gray-600 mb-1">Primary Goal</label>
+          <select
+            className="input"
+            value={(merged.goal_type as string) || 'lose_weight'}
+            onChange={(e) => handleChange('goal_type', e.target.value)}
+          >
+            <option value="lose_weight">Lose Weight — calorie deficit, high protein</option>
+            <option value="maintain">Maintain — balanced macros at TDEE</option>
+            <option value="build_muscle">Build Muscle — calorie surplus, very high protein</option>
+          </select>
+        </div>
+
+        {/* Use all perishables */}
+        <div className="flex items-center justify-between mb-4 p-3 bg-amber-50 rounded-lg border border-amber-100">
+          <div>
+            <p className="text-sm font-medium text-gray-800">Use All Perishables</p>
+            <p className="text-xs text-gray-500 mt-0.5">Prioritize meals that use expiring inventory items</p>
+          </div>
+          <label className="relative inline-flex items-center cursor-pointer ml-4">
+            <input
+              type="checkbox"
+              className="sr-only peer"
+              checked={(merged.use_all_perishables as boolean) || false}
+              onChange={(e) => handleChange('use_all_perishables', e.target.checked as unknown as number)}
+            />
+            <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer
+                           peer-checked:after:translate-x-full peer-checked:after:border-white
+                           after:content-[''] after:absolute after:top-[2px] after:left-[2px]
+                           after:bg-white after:border-gray-300 after:border after:rounded-full
+                           after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500" />
+          </label>
+        </div>
+
         <div className="grid grid-cols-2 gap-4">
           {[
             { key: 'current_weight_lbs', label: 'Current Weight (lbs)', type: 'number' },

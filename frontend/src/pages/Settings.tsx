@@ -167,6 +167,18 @@ export default function Settings() {
                 onChange={(e) => setProfileForm(f => ({ ...f, email: e.target.value }))}
               />
             </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">People to cook for</label>
+              <select
+                className="input"
+                value={String((mergedProfile.servings as number) || 2)}
+                onChange={(e) => setProfileForm(f => ({ ...f, servings: e.target.value }))}
+              >
+                {[1, 2, 3, 4, 5, 6].map(n => (
+                  <option key={n} value={n}>{n} {n === 1 ? 'person' : 'people'}</option>
+                ))}
+              </select>
+            </div>
             <button
               onClick={handleSaveProfile}
               disabled={saveProfile.isPending}

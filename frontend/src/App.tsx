@@ -5,6 +5,7 @@ import Layout from './components/Layout'
 import Calendar from './pages/Calendar'
 import HealthGoals from './pages/HealthGoals'
 import Breakfasts from './pages/Breakfasts'
+import Meals from './pages/Meals'
 import Inventory from './pages/Inventory'
 import Preferences from './pages/Preferences'
 import Ratings from './pages/Ratings'
@@ -18,6 +19,7 @@ function AuthenticatedApp() {
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/health" element={<HealthGoals />} />
         <Route path="/breakfasts" element={<Breakfasts />} />
+        <Route path="/meals" element={<Meals />} />
         <Route path="/inventory" element={<Inventory />} />
         <Route path="/preferences" element={<Preferences />} />
         <Route path="/ratings" element={<Ratings />} />

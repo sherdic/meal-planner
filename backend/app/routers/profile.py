@@ -16,6 +16,7 @@ class UserProfile(BaseModel):
     name: str = "Scott"
     email: Optional[str] = None
     timezone: str = "America/New_York"
+    servings: int = 2  # Number of people to plan meals for
 
 
 @router.get("/")
