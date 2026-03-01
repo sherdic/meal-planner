@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Phase 4 + Phase 5 items complete (2026-03-01). All 11/13 Asana tasks done. Calendar schedule overrides, receipt photo → inventory, conversational Claude via Slack DMs all deployed. Remaining open: Garmin weight sync (needs credentials), one empty Asana task.
+**Current status:** Phase 5 COMPLETE (2026-03-01). 11/13 Asana tasks done. Full feature set deployed: calendar overrides, receipt vision, Slack DMs + conversation, reminder management, weekly nutrition summary, mark cooked/skip/rate from calendar. Only Garmin weight sync remains (needs credentials in Settings).
 
 ---
 
@@ -666,11 +666,16 @@ Generate Plan fails because Anthropic API credit balance is $0. Top up at consol
 
 **Backend:**
 - `backend/app/routers/inventory.py` — `POST /receipt`, `POST /receipt/confirm`
+- `backend/app/routers/health.py` — `POST /nutrition-summary` (Slack weekly summary)
+- `backend/app/routers/preferences.py` — `meal_name` stored in ratings
 - `backend/app/services/slack_client.py` — `_chat_with_remy()`, updated `handle_event()` with DM conversation routing
 
 **Frontend:**
-- `frontend/src/pages/Calendar.tsx` — per-day lunch/dinner schedule toggle icons
+- `frontend/src/pages/Calendar.tsx` — per-day schedule toggles; Mark Cooked / Skip / Rate handlers
 - `frontend/src/pages/Inventory.tsx` — receipt upload button, confirmation modal, always_stock badge + toggle
+- `frontend/src/pages/Settings.tsx` — reminder create/delete UI with time+day picker; weekly nutrition summary button
+- `frontend/src/pages/Ratings.tsx` — display meal_name instead of meal_id
+- `frontend/src/components/MealSlot.tsx` — Mark Cooked, Skip, inline star rating popup
 
 ---
 
