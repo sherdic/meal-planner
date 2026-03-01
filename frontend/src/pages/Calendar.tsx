@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { format, addDays, startOfISOWeek } from 'date-fns'
-import { ChevronLeft, ChevronRight, RefreshCw, Plus, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, Plus, Loader2, UtensilsCrossed, Coffee } from 'lucide-react'
 import { useWeekStore } from '../store/weekStore'
 import { useMealPlan, useGenerateMealPlan } from '../api/meals'
 import { useHealthGoals } from '../api/health'
+import { useWeekSchedule, useUpdateDaySchedule, type DaySchedule } from '../api/schedule'
 import MealSlot from '../components/MealSlot'
 import NutritionBar from '../components/NutritionBar'
 import ReplanModal from '../components/ReplanModal'
 import RecipeCard from '../components/RecipeCard'
+import clsx from 'clsx'
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const SLOTS = ['breakfast', 'lunch', 'dinner'] as const
@@ -33,9 +35,24 @@ export default function Calendar() {
   const { weekId, currentDate, nextWeek, prevWeek, goToToday } = useWeekStore()
   const { data: plan, isLoading } = useMealPlan(weekId)
   const { data: goals } = useHealthGoals()
+  const { data: weekSchedule } = useWeekSchedule(weekId)
+  const updateDaySchedule = useUpdateDaySchedule()
   const generatePlan = useGenerateMealPlan()
   const [replan, setReplan] = useState<ReplanState>({ open: false })
   const [recipe, setRecipe] = useState<RecipeState>({ open: false })
+
+  function getDaySchedule(day: string): DaySchedule {
+    return weekSchedule?.days?.[day] ?? { home_for_lunch: false, home_for_dinner: true, lunch_guest_count: 0, dinner_guest_count: 0 }
+  }
+
+  function toggleDaySlot(day: string, field: 'home_for_lunch' | 'home_for_dinner') {
+    const current = getDaySchedule(day)
+    updateDaySchedule.mutate({
+      weekId,
+      day,
+      schedule: { ...current, [field]: !current[field] },
+    })
+  }
 
   const weekStart = startOfISOWeek(currentDate)
   const dayDates = getDayDates(weekStart)
@@ -155,18 +172,44 @@ export default function Calendar() {
           {/* Desktop: 7-column grid */}
           <div className="hidden md:block">
             <div className="grid grid-cols-7 gap-2 mb-2">
-              {DAYS.map((day, i) => (
-                <div key={day} className="text-center">
-                  <div className={`text-xs font-semibold uppercase tracking-wide
-                    ${day === todayName ? 'text-remy-600' : 'text-gray-500'}`}>
-                    {format(dayDates[i], 'EEE')}
+              {DAYS.map((day, i) => {
+                const daySched = getDaySchedule(day)
+                return (
+                  <div key={day} className="text-center">
+                    <div className={`text-xs font-semibold uppercase tracking-wide
+                      ${day === todayName ? 'text-remy-600' : 'text-gray-500'}`}>
+                      {format(dayDates[i], 'EEE')}
+                    </div>
+                    <div className={`text-sm font-bold mt-0.5
+                      ${day === todayName ? 'text-remy-700' : 'text-gray-800'}`}>
+                      {format(dayDates[i], 'd')}
+                    </div>
+                    {/* Schedule toggles */}
+                    <div className="flex justify-center gap-1 mt-1">
+                      <button
+                        onClick={() => toggleDaySlot(day, 'home_for_lunch')}
+                        title={daySched.home_for_lunch ? 'Home for lunch' : 'Away for lunch'}
+                        className={clsx(
+                          'w-5 h-5 rounded flex items-center justify-center transition-colors text-[9px]',
+                          daySched.home_for_lunch ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-300'
+                        )}
+                      >
+                        <Coffee size={9} />
+                      </button>
+                      <button
+                        onClick={() => toggleDaySlot(day, 'home_for_dinner')}
+                        title={daySched.home_for_dinner ? 'Home for dinner' : 'Away for dinner'}
+                        className={clsx(
+                          'w-5 h-5 rounded flex items-center justify-center transition-colors',
+                          daySched.home_for_dinner ? 'bg-remy-100 text-remy-600' : 'bg-gray-100 text-gray-300'
+                        )}
+                      >
+                        <UtensilsCrossed size={9} />
+                      </button>
+                    </div>
                   </div>
-                  <div className={`text-sm font-bold mt-0.5
-                    ${day === todayName ? 'text-remy-700' : 'text-gray-800'}`}>
-                    {format(dayDates[i], 'd')}
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
 
             {SLOTS.map((slot) => (
@@ -207,11 +250,31 @@ export default function Calendar() {
                 <div key={day} className={`card ${day === todayName ? 'ring-2 ring-remy-500' : ''}`}>
                   {/* Day header */}
                   <div className="flex items-center justify-between mb-3">
-                    <div>
+                    <div className="flex items-center gap-2">
                       <span className={`text-sm font-bold ${day === todayName ? 'text-remy-700' : 'text-gray-800'}`}>
                         {format(dayDates[i], 'EEEE')}
                       </span>
-                      <span className="text-xs text-gray-400 ml-2">{format(dayDates[i], 'MMM d')}</span>
+                      <span className="text-xs text-gray-400">{format(dayDates[i], 'MMM d')}</span>
+                      {/* Schedule toggles */}
+                      {(() => {
+                        const ds = getDaySchedule(day)
+                        return (
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() => toggleDaySlot(day, 'home_for_lunch')}
+                              title={ds.home_for_lunch ? 'Home for lunch' : 'Away for lunch'}
+                              className={clsx('w-5 h-5 rounded flex items-center justify-center transition-colors',
+                                ds.home_for_lunch ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-300')}
+                            ><Coffee size={9} /></button>
+                            <button
+                              onClick={() => toggleDaySlot(day, 'home_for_dinner')}
+                              title={ds.home_for_dinner ? 'Home for dinner' : 'Away for dinner'}
+                              className={clsx('w-5 h-5 rounded flex items-center justify-center transition-colors',
+                                ds.home_for_dinner ? 'bg-remy-100 text-remy-600' : 'bg-gray-100 text-gray-300')}
+                            ><UtensilsCrossed size={9} /></button>
+                          </div>
+                        )
+                      })()}
                     </div>
                     <button
                       onClick={() => openDayReplan(day)}

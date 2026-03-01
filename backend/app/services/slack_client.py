@@ -632,8 +632,71 @@ async def _parse_recipe_url(url: str) -> Optional[dict]:
         return None
 
 
+async def _chat_with_remy(user_text: str) -> str:
+    """Answer a conversational DM using Claude with meal plan + inventory context."""
+    import anthropic
+    from app.db.client import get_db
+    from datetime import date
+
+    settings = get_settings()
+    db = get_db()
+
+    # Gather context
+    today = date.today().isoformat()
+    week_id = f"week-{today[:7]}-W{date.today().isocalendar()[1]:02d}"
+    try:
+        meal_plan = await db.get_meal_plan(week_id)
+    except Exception:
+        meal_plan = None
+    try:
+        inventory = await db.list_inventory()
+    except Exception:
+        inventory = []
+    try:
+        health_goals = await db.get_health_goals()
+    except Exception:
+        health_goals = {}
+
+    # Build compact context string
+    context_parts = [f"Today is {today}."]
+
+    if health_goals:
+        cal_target = health_goals.get("daily_calorie_target", "unknown")
+        protein_min = health_goals.get("protein_min_g", "unknown")
+        context_parts.append(f"Daily calorie target: {cal_target} kcal. Protein minimum: {protein_min}g.")
+
+    if inventory:
+        names = [i.get("name", "") for i in inventory[:30]]
+        context_parts.append(f"Inventory ({len(inventory)} items, first 30): {', '.join(names)}.")
+
+    if meal_plan and meal_plan.get("days"):
+        days_summary = []
+        for day, slots in list(meal_plan["days"].items())[:3]:
+            meals = [f"{s}: {m.get('meal_name','?')}" for s, m in slots.items() if m and not m.get("is_skipped")]
+            if meals:
+                days_summary.append(f"{day}: {', '.join(meals)}")
+        if days_summary:
+            context_parts.append("This week's meal plan (first 3 days): " + "; ".join(days_summary) + ".")
+
+    system_prompt = (
+        "You are Remy, an AI meal planning assistant. "
+        "You help the user with meal planning, nutrition, recipes, and grocery shopping. "
+        "Be concise and friendly. Reply in plain text (no markdown). "
+        "Context about the user's setup:\n" + "\n".join(context_parts)
+    )
+
+    ai_client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+    msg = ai_client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=512,
+        system=system_prompt,
+        messages=[{"role": "user", "content": user_text}],
+    )
+    return msg.content[0].text.strip()
+
+
 async def handle_event(payload: dict):
-    """Handle Slack event subscriptions — detect recipe URLs in app_mention/messages."""
+    """Handle Slack event subscriptions — detect recipe URLs or answer conversational DMs."""
     event = payload.get("event", {})
     event_type = event.get("type")
     logger.info(f"Slack event: {event_type}")
@@ -646,30 +709,49 @@ async def handle_event(payload: dict):
     if event.get("bot_id") or event.get("subtype") == "bot_message":
         return
 
+    # Only process DMs from Scott (channel_type=im) or app_mention
+    channel_type = event.get("channel_type", "")
+    if event_type == "message" and channel_type != "im":
+        return
+
     text = event.get("text", "")
-    url = _extract_url(text)
-    if not url:
-        return
 
-    recipe = await _parse_recipe_url(url)
-    if not recipe:
-        await send_message(f"I tried to parse that URL but couldn't extract a recipe: {url}")
-        return
+    # Strip the bot mention prefix if present (e.g. "<@U...> ...")
+    import re as _re
+    text_clean = _re.sub(r"^<@[A-Z0-9]+>\s*", "", text).strip()
 
-    recipe_name = recipe.get("name", "Unknown Recipe")
-    description = recipe.get("description", "")
-    cal = recipe.get("calories_per_serving")
-    prot = recipe.get("protein_g")
-    summary_parts = []
-    if cal:
-        summary_parts.append(f"{cal} cal/serving")
-    if prot:
-        summary_parts.append(f"{prot}g protein")
-    if summary_parts:
-        description += f" - {', '.join(summary_parts)}"
+    url = _extract_url(text_clean)
+    if url:
+        # Recipe URL flow
+        recipe = await _parse_recipe_url(url)
+        if not recipe:
+            await send_message(f"I tried to parse that URL but couldn't extract a recipe: {url}")
+            return
 
-    text_out, blocks = recipe_url_prompt_message(url, recipe_name, description)
-    await send_message(text_out, blocks)
+        recipe_name = recipe.get("name", "Unknown Recipe")
+        description = recipe.get("description", "")
+        cal = recipe.get("calories_per_serving")
+        prot = recipe.get("protein_g")
+        summary_parts = []
+        if cal:
+            summary_parts.append(f"{cal} cal/serving")
+        if prot:
+            summary_parts.append(f"{prot}g protein")
+        if summary_parts:
+            description += f" - {', '.join(summary_parts)}"
+
+        text_out, blocks = recipe_url_prompt_message(url, recipe_name, description)
+        await send_message(text_out, blocks)
+    else:
+        # Conversational flow
+        if not text_clean:
+            return
+        try:
+            reply = await _chat_with_remy(text_clean)
+        except Exception as e:
+            logger.error(f"Remy chat failed: {e}")
+            reply = "Sorry, I had trouble thinking of a response. Try again in a moment!"
+        await send_message(reply)
 
 
 async def handle_interactive_action(payload: dict):

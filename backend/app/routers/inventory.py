@@ -1,12 +1,17 @@
 """
 Inventory router — Ingredient inventory management.
 """
+import base64
+import json
+import re
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+import anthropic
+from fastapi import APIRouter, HTTPException, UploadFile, File
 from pydantic import BaseModel
 
+from app.config import get_settings
 from app.db.client import get_db
 
 router = APIRouter()
@@ -115,3 +120,99 @@ async def toggle_always_stock(ingredient_id: str):
     new_val = not item.get("always_stock", False)
     await db.update_inventory_field(ingredient_id, "always_stock", new_val)
     return {"ingredient_id": ingredient_id, "always_stock": new_val}
+
+
+@router.post("/receipt")
+async def parse_receipt(file: UploadFile = File(...)):
+    """Upload a grocery receipt image; Claude vision extracts items for inventory."""
+    image_bytes = await file.read()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    # Determine media type
+    content_type = file.content_type or "image/jpeg"
+    if content_type not in ("image/jpeg", "image/png", "image/gif", "image/webp"):
+        # Try to infer from filename
+        fname = (file.filename or "").lower()
+        if fname.endswith(".png"):
+            content_type = "image/png"
+        elif fname.endswith(".webp"):
+            content_type = "image/webp"
+        else:
+            content_type = "image/jpeg"
+
+    b64_image = base64.standard_b64encode(image_bytes).decode()
+
+    settings = get_settings()
+    ai_client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+
+    try:
+        msg = ai_client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=2048,
+            messages=[{
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": content_type,
+                            "data": b64_image,
+                        },
+                    },
+                    {
+                        "type": "text",
+                        "text": (
+                            "This is a grocery store receipt. Extract all food/grocery items purchased. "
+                            "Return JSON only — an array of objects with keys: "
+                            "name (string), quantity (number, default 1), unit (string, e.g. 'lbs', 'oz', 'count', 'pkg'), "
+                            "price (number or null). "
+                            "Only include actual food/grocery items, skip fees, taxes, subtotals. "
+                            "Example: [{\"name\": \"chicken breast\", \"quantity\": 2.5, \"unit\": \"lbs\", \"price\": 8.99}]"
+                        ),
+                    },
+                ],
+            }],
+        )
+    except anthropic.BadRequestError as e:
+        raise HTTPException(status_code=400, detail=f"Claude could not process image: {e}")
+
+    content = msg.content[0].text.strip()
+    content = re.sub(r'^```(?:json)?\s*', '', content)
+    content = re.sub(r'\s*```$', '', content)
+
+    try:
+        items = json.loads(content)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=422, detail="Could not parse Claude response as JSON")
+
+    return {"items": items, "count": len(items)}
+
+
+class ReceiptItem(BaseModel):
+    name: str
+    quantity: float = 1.0
+    unit: str = "count"
+
+
+@router.post("/receipt/confirm")
+async def confirm_receipt_items(items: list[ReceiptItem]):
+    """Bulk-add confirmed receipt items to inventory."""
+    db = get_db()
+    added = []
+    for item in items:
+        ingredient_id = str(uuid.uuid4())
+        data = {
+            "ingredient_id": ingredient_id,
+            "name": item.name,
+            "quantity": item.quantity,
+            "unit": item.unit,
+            "is_pantry_staple": False,
+            "always_stock": False,
+            "track_inventory": True,
+            "source": "receipt",
+        }
+        await db.save_inventory_item(ingredient_id, data)
+        added.append(ingredient_id)
+    return {"added": len(added), "ingredient_ids": added}

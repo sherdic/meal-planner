@@ -1,6 +1,8 @@
-import { useState } from 'react'
-import { Plus, Package, Star, Loader2, Search, ShoppingCart } from 'lucide-react'
+import { useState, useRef } from 'react'
+import { Plus, Package, Star, Loader2, Search, ShoppingCart, Receipt, CheckCircle, X } from 'lucide-react'
 import { useInventory, useAddInventoryItem, useAdjustInventory, useTogglePantryStaple, useToggleAlwaysStock } from '../api/inventory'
+import { apiClient } from '../api/client'
+import { useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 
 type InventoryItem = {
@@ -20,11 +22,56 @@ export default function Inventory() {
   const adjustItem = useAdjustInventory()
   const toggleStaple = useTogglePantryStaple()
   const toggleAlwaysStock = useToggleAlwaysStock()
+  const qc = useQueryClient()
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ name: '', quantity: '', unit: '', is_pantry_staple: false })
   const [pantryOnly, setPantryOnly] = useState(false)
+
+  // Receipt upload state
+  const [receiptParsing, setReceiptParsing] = useState(false)
+  const [receiptItems, setReceiptItems] = useState<{ name: string; quantity: number; unit: string; price?: number; selected: boolean }[] | null>(null)
+  const [receiptConfirming, setReceiptConfirming] = useState(false)
+
+  async function handleReceiptUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setReceiptParsing(true)
+    setReceiptItems(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const res = await apiClient.post('/inventory/receipt', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      const parsed = (res.data.items as { name: string; quantity: number; unit: string; price?: number }[])
+        .map(i => ({ ...i, selected: true }))
+      setReceiptItems(parsed)
+    } catch (err) {
+      alert('Could not parse receipt. Try a clearer photo.')
+    } finally {
+      setReceiptParsing(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  async function handleReceiptConfirm() {
+    if (!receiptItems) return
+    const toAdd = receiptItems.filter(i => i.selected)
+    if (!toAdd.length) { setReceiptItems(null); return }
+    setReceiptConfirming(true)
+    try {
+      await apiClient.post('/inventory/receipt/confirm', toAdd.map(({ name, quantity, unit }) => ({ name, quantity, unit })))
+      qc.invalidateQueries({ queryKey: ['inventory'] })
+      setReceiptItems(null)
+    } catch {
+      alert('Failed to save items.')
+    } finally {
+      setReceiptConfirming(false)
+    }
+  }
 
   const filtered = ((items || []) as InventoryItem[]).filter((item) => {
     const matchSearch = !search || item.name.toLowerCase().includes(search.toLowerCase())
@@ -45,9 +92,21 @@ export default function Inventory() {
     <div className="p-4 max-w-2xl mx-auto pb-24 md:pb-4">
       <div className="flex items-center justify-between mb-4">
         <h1 className="text-xl font-bold text-gray-900">Inventory</h1>
-        <button onClick={() => setShowForm(true)} className="btn-primary text-sm flex items-center gap-1.5">
-          <Plus size={14} /> Add
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={receiptParsing}
+            className="btn-secondary text-sm flex items-center gap-1.5"
+            title="Upload grocery receipt to auto-add items"
+          >
+            {receiptParsing ? <Loader2 size={14} className="animate-spin" /> : <Receipt size={14} />}
+            Receipt
+          </button>
+          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleReceiptUpload} />
+          <button onClick={() => setShowForm(true)} className="btn-primary text-sm flex items-center gap-1.5">
+            <Plus size={14} /> Add
+          </button>
+        </div>
       </div>
 
       {/* Search + filter */}
@@ -139,6 +198,62 @@ export default function Inventory() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Receipt confirmation modal */}
+      {receiptItems && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setReceiptItems(null)} />
+          <div className="relative bg-white w-full sm:w-[480px] rounded-t-2xl sm:rounded-2xl p-6 shadow-xl max-h-[80vh] flex flex-col">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-semibold text-gray-900">Receipt Items</h2>
+              <button onClick={() => setReceiptItems(null)} className="text-gray-400 hover:text-gray-600">
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 mb-3">Uncheck items you don't want to add.</p>
+            <div className="overflow-y-auto flex-1 space-y-2 mb-4">
+              {receiptItems.map((item, idx) => (
+                <div key={idx} className="flex items-center gap-3 py-2 px-3 bg-gray-50 rounded-lg">
+                  <input
+                    type="checkbox"
+                    checked={item.selected}
+                    onChange={() => setReceiptItems(prev => prev!.map((it, i) => i === idx ? { ...it, selected: !it.selected } : it))}
+                    className="flex-shrink-0"
+                  />
+                  <span className="flex-1 text-sm text-gray-800 truncate">{item.name}</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={item.quantity}
+                    onChange={(e) => setReceiptItems(prev => prev!.map((it, i) => i === idx ? { ...it, quantity: parseFloat(e.target.value) || 0 } : it))}
+                    className="input w-16 text-xs py-1 px-2"
+                  />
+                  <input
+                    value={item.unit}
+                    onChange={(e) => setReceiptItems(prev => prev!.map((it, i) => i === idx ? { ...it, unit: e.target.value } : it))}
+                    className="input w-14 text-xs py-1 px-2"
+                    placeholder="unit"
+                  />
+                  {item.price != null && (
+                    <span className="text-xs text-gray-400 flex-shrink-0">${item.price.toFixed(2)}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setReceiptItems(null)} className="btn-secondary flex-1">Cancel</button>
+              <button
+                onClick={handleReceiptConfirm}
+                disabled={receiptConfirming || !receiptItems.some(i => i.selected)}
+                className="btn-primary flex-1 flex items-center justify-center gap-1.5"
+              >
+                {receiptConfirming ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
+                Add {receiptItems.filter(i => i.selected).length} items
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

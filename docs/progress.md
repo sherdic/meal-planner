@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Phase 4 complete + 2 bonus items done (2026-03-01). Slack DMs, /log-food, recipe URL parsing, Kroger always_stock, auto weight fill, protein g/kg all live. Anthropic API credits restored.
+**Current status:** Phase 4 + Phase 5 items complete (2026-03-01). All 11/13 Asana tasks done. Calendar schedule overrides, receipt photo → inventory, conversational Claude via Slack DMs all deployed. Remaining open: Garmin weight sync (needs credentials), one empty Asana task.
 
 ---
 
@@ -641,14 +641,40 @@ Generate Plan fails because Anthropic API credit balance is $0. Top up at consol
 | MOD: Protein displayed in g/kg body weight | ✅ Done |
 
 **Remaining Asana tasks (open):**
-- LOW PRIORITY: Ability to use Claude to interact with Remy conversationally
-- FEATURE: Get weight from Garmin (garmin.py ready; needs Garmin credentials)
-- FEATURE: Override default weekly schedule in calendar
-- FEATURE: Upload grocery receipt → adjust inventory via Claude vision
+- FEATURE: Get weight from Garmin (garmin.py ready; needs Garmin credentials) — deferred
+
+**Asana tasks completed this session (3 more, total 11/13):**
+| Task | Status |
+|------|--------|
+| FEATURE: Override default weekly schedule in calendar | ✅ Done |
+| FEATURE: Upload grocery receipt → adjust inventory via Claude vision | ✅ Done |
+| LOW PRIORITY: Ability to use Claude to interact with Remy conversationally | ✅ Done |
 
 ---
 
-## Phase 5: Learning & Polish — NOT YET STARTED
+## Phase 5: Learning & Polish — PARTIAL (2026-03-01)
+
+### Completed in this session
+
+1. **Calendar per-week schedule overrides** — Coffee/UtensilsCrossed toggles per day; calls `PATCH /schedule/{week_id}/{day}`. Works on desktop grid and mobile day cards.
+
+2. **Receipt photo → inventory (Claude Vision)** — `POST /inventory/receipt` accepts multipart image, calls Claude Sonnet with base64 image block, returns parsed items as JSON. `POST /inventory/receipt/confirm` bulk-saves selected items. Frontend: Receipt button in Inventory header, file input, parse state, confirmation modal with per-item checkboxes and editable quantity/unit.
+
+3. **Conversational Claude via Slack DMs** — `handle_event` now detects when a DM has no URL and routes to `_chat_with_remy()`. Context includes today's date, calorie/protein goals, inventory list, and current week's meal plan. Replies using Claude Sonnet with 512 max tokens.
+
+### Files changed in Phase 5
+
+**Backend:**
+- `backend/app/routers/inventory.py` — `POST /receipt`, `POST /receipt/confirm`
+- `backend/app/services/slack_client.py` — `_chat_with_remy()`, updated `handle_event()` with DM conversation routing
+
+**Frontend:**
+- `frontend/src/pages/Calendar.tsx` — per-day lunch/dinner schedule toggle icons
+- `frontend/src/pages/Inventory.tsx` — receipt upload button, confirmation modal, always_stock badge + toggle
+
+---
+
+## Phase 5 Remaining: Learning & Polish — NOT YET STARTED
 
 Tasks:
 1. Ratings system (UI done in Ratings.tsx; needs Slack prompts after depletion)
