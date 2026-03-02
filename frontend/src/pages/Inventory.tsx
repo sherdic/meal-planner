@@ -14,6 +14,11 @@ type InventoryItem = {
   always_stock: boolean
   track_inventory: boolean
   expiration_date?: string
+  serving_size?: string
+  calories_per_serving?: number
+  protein_g?: number
+  carbs_g?: number
+  fat_g?: number
 }
 
 export default function Inventory() {
@@ -28,7 +33,10 @@ export default function Inventory() {
 
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
-  const [form, setForm] = useState({ name: '', quantity: '', unit: '', is_pantry_staple: false })
+  const [form, setForm] = useState({
+    name: '', quantity: '', unit: '', is_pantry_staple: false,
+    serving_size: '', calories_per_serving: '', protein_g: '', carbs_g: '', fat_g: '',
+  })
   const [pantryOnly, setPantryOnly] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState({ name: '', unit: '' })
@@ -86,8 +94,13 @@ export default function Inventory() {
     await addItem.mutateAsync({
       ...form,
       quantity: parseFloat(form.quantity) || 0,
+      calories_per_serving: form.calories_per_serving ? parseFloat(form.calories_per_serving) : undefined,
+      protein_g: form.protein_g ? parseFloat(form.protein_g) : undefined,
+      carbs_g: form.carbs_g ? parseFloat(form.carbs_g) : undefined,
+      fat_g: form.fat_g ? parseFloat(form.fat_g) : undefined,
+      serving_size: form.serving_size || undefined,
     })
-    setForm({ name: '', quantity: '', unit: '', is_pantry_staple: false })
+    setForm({ name: '', quantity: '', unit: '', is_pantry_staple: false, serving_size: '', calories_per_serving: '', protein_g: '', carbs_g: '', fat_g: '' })
     setShowForm(false)
   }
 
@@ -207,7 +220,12 @@ export default function Inventory() {
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-gray-400">{item.quantity} {item.unit}</div>
+                      <div className="text-xs text-gray-400">
+                        {item.quantity} {item.unit}
+                        {item.calories_per_serving && (
+                          <span className="ml-2 text-gray-300">· {item.calories_per_serving} cal/{item.serving_size || 'serving'}</span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -319,7 +337,7 @@ export default function Inventory() {
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
           <div className="absolute inset-0 bg-black/40" onClick={() => setShowForm(false)} />
-          <div className="relative bg-white w-full sm:w-96 rounded-t-2xl sm:rounded-2xl p-6 shadow-xl">
+          <div className="relative bg-white w-full sm:w-[440px] rounded-t-2xl sm:rounded-2xl p-6 shadow-xl max-h-[90vh] overflow-y-auto">
             <h2 className="font-semibold text-gray-900 mb-4">Add Inventory Item</h2>
             <div className="space-y-3">
               <input className="input" placeholder="Name" value={form.name}
@@ -336,6 +354,36 @@ export default function Inventory() {
                   onChange={(e) => setForm(f => ({ ...f, is_pantry_staple: e.target.checked }))} />
                 <span className="text-sm">Pantry staple (always stocked)</span>
               </label>
+
+              {/* Nutrition fields */}
+              <div className="pt-2 border-t border-gray-100">
+                <p className="text-xs font-medium text-gray-500 mb-2">Nutrition per serving (optional)</p>
+                <div className="flex gap-2 mb-2">
+                  <input className="input flex-1 text-sm" placeholder="Serving size (e.g. 1 cup)"
+                    value={form.serving_size}
+                    onChange={(e) => setForm(f => ({ ...f, serving_size: e.target.value }))} />
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {[
+                    { key: 'calories_per_serving', label: 'Cal' },
+                    { key: 'protein_g', label: 'Protein' },
+                    { key: 'carbs_g', label: 'Carbs' },
+                    { key: 'fat_g', label: 'Fat' },
+                  ].map(({ key, label }) => (
+                    <div key={key}>
+                      <label className="block text-[10px] text-gray-400 mb-1">{label}</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        className="input text-sm"
+                        placeholder="—"
+                        value={(form as unknown as Record<string, string>)[key]}
+                        onChange={(e) => setForm(f => ({ ...f, [key]: e.target.value }))}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
             <div className="flex gap-3 mt-4">
               <button onClick={() => setShowForm(false)} className="btn-secondary flex-1">Cancel</button>

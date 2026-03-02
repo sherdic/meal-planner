@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { format, addDays, startOfISOWeek } from 'date-fns'
-import { ChevronLeft, ChevronRight, RefreshCw, Plus, Loader2, UtensilsCrossed, Coffee, CalendarCheck } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, Plus, Loader2, UtensilsCrossed, Coffee, CalendarCheck, Search, X, ChefHat } from 'lucide-react'
 import { useWeekStore } from '../store/weekStore'
 import { useMealPlan, useGenerateMealPlan } from '../api/meals'
 import { useHealthGoals } from '../api/health'
 import { useWeekSchedule, useUpdateDaySchedule, type DaySchedule } from '../api/schedule'
 import { apiClient } from '../api/client'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import MealSlot from '../components/MealSlot'
 import NutritionBar from '../components/NutritionBar'
 import ReplanModal from '../components/ReplanModal'
@@ -33,6 +33,12 @@ interface RecipeState {
   slot?: string
 }
 
+interface PickMealState {
+  open: boolean
+  day?: string
+  slot?: string
+}
+
 export default function Calendar() {
   const { weekId, currentDate, nextWeek, prevWeek, goToToday } = useWeekStore()
   const { data: plan, isLoading } = useMealPlan(weekId)
@@ -43,17 +49,18 @@ export default function Calendar() {
   const qc = useQueryClient()
   const [replan, setReplan] = useState<ReplanState>({ open: false })
   const [recipe, setRecipe] = useState<RecipeState>({ open: false })
+  const [pickMeal, setPickMeal] = useState<PickMealState>({ open: false })
   const [generating, setGenerating] = useState(false)
   const [showPlanConfirm, setShowPlanConfirm] = useState(false)
 
   async function markCooked(day: string, slot: string) {
     await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { is_cooked: true })
-    qc.invalidateQueries({ queryKey: ['meal-plan', weekId] })
+    qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
   }
 
   async function skipSlot(day: string, slot: string) {
     await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { is_skipped: true })
-    qc.invalidateQueries({ queryKey: ['meal-plan', weekId] })
+    qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
   }
 
   async function changeServings(day: string, slot: string, servings: number) {
@@ -130,6 +137,10 @@ export default function Calendar() {
 
   function openRecipe(day: string, slot: string) {
     setRecipe({ open: true, day, slot })
+  }
+
+  function openPickMeal(day: string, slot: string) {
+    setPickMeal({ open: true, day, slot })
   }
 
   // Compute daily nutrition totals
@@ -289,6 +300,7 @@ export default function Calendar() {
                     onRate={rateMeal}
                     onChangeServings={changeServings}
                     onToggleSchedule={handleToggleScheduleFromSlot}
+                    onPickMeal={openPickMeal}
                   />
                 ))}
               </div>
@@ -369,6 +381,7 @@ export default function Calendar() {
                             onRate={rateMeal}
                             onChangeServings={changeServings}
                             onToggleSchedule={handleToggleScheduleFromSlot}
+                            onPickMeal={openPickMeal}
                           />
                         </div>
                       </div>
@@ -473,6 +486,153 @@ export default function Calendar() {
           onClose={() => setRecipe({ open: false })}
         />
       )}
+
+      {/* Pick meal modal */}
+      {pickMeal.open && pickMeal.day && pickMeal.slot && (
+        <PickMealModal
+          weekId={weekId}
+          day={pickMeal.day}
+          slot={pickMeal.slot as 'breakfast' | 'lunch' | 'dinner'}
+          onClose={() => setPickMeal({ open: false })}
+          onPicked={() => {
+            qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
+            setPickMeal({ open: false })
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+// ── Pick Meal Modal ─────────────────────────────────────────────────────────
+
+interface PickMealModalProps {
+  weekId: string
+  day: string
+  slot: 'breakfast' | 'lunch' | 'dinner'
+  onClose: () => void
+  onPicked: () => void
+}
+
+function PickMealModal({ weekId, day, slot, onClose, onPicked }: PickMealModalProps) {
+  const [search, setSearch] = useState('')
+  const [filterType, setFilterType] = useState(slot === 'breakfast' ? 'breakfast' : '')
+  const [saving, setSaving] = useState(false)
+
+  const { data: mealsData, isLoading } = useQuery({
+    queryKey: ['meals-library'],
+    queryFn: async () => (await apiClient.get('/meals/')).data.meals as {
+      meal_id: string; name: string; meal_type: string; source: string;
+      calories_per_serving?: number; protein_g?: number; prep_time_minutes?: number;
+      servings: number; cuisine?: string; ingredients: {name: string}[]
+    }[],
+  })
+
+  const filtered = (mealsData || []).filter(m => {
+    const matchSearch = !search || m.name.toLowerCase().includes(search.toLowerCase())
+    const matchType = !filterType || m.meal_type === filterType
+    return matchSearch && matchType
+  })
+
+  async function pickMeal(meal: typeof filtered[0]) {
+    setSaving(true)
+    try {
+      await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, {
+        meal_id: meal.meal_id,
+        meal_name: meal.name,
+        source: meal.source,
+        calories: meal.calories_per_serving,
+        protein_g: meal.protein_g,
+        prep_time_minutes: meal.prep_time_minutes,
+        servings: meal.servings,
+        is_cooked: false,
+        is_skipped: false,
+      })
+      onPicked()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="relative bg-white w-full sm:w-[480px] rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col max-h-[80vh]">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+          <div>
+            <h2 className="font-semibold text-gray-900">Add Meal</h2>
+            <p className="text-xs text-gray-400 mt-0.5 capitalize">{day} · {slot}</p>
+          </div>
+          <button onClick={onClose} className="btn-ghost p-1.5"><X size={16} /></button>
+        </div>
+
+        {/* Search + filter */}
+        <div className="flex gap-2 px-4 pt-3 pb-2">
+          <div className="relative flex-1">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              className="input pl-8 text-sm"
+              placeholder="Search meals..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              autoFocus
+            />
+          </div>
+          <select
+            className="input text-sm w-28"
+            value={filterType}
+            onChange={e => setFilterType(e.target.value)}
+          >
+            <option value="">All types</option>
+            <option value="lunch">Lunch</option>
+            <option value="dinner">Dinner</option>
+          </select>
+        </div>
+
+        {/* Meals list */}
+        <div className="overflow-y-auto flex-1 px-4 pb-4">
+          {isLoading && (
+            <div className="flex justify-center py-8">
+              <Loader2 size={20} className="animate-spin text-remy-600" />
+            </div>
+          )}
+          {!isLoading && filtered.length === 0 && (
+            <div className="text-center py-10">
+              <ChefHat size={28} className="mx-auto text-gray-300 mb-2" />
+              <p className="text-sm text-gray-500">No meals found</p>
+            </div>
+          )}
+          <div className="space-y-1.5 mt-1">
+            {filtered.map(meal => (
+              <button
+                key={meal.meal_id}
+                onClick={() => pickMeal(meal)}
+                disabled={saving}
+                className="w-full text-left px-3 py-2.5 rounded-lg border border-gray-200 hover:border-remy-300 hover:bg-remy-50 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-gray-900 truncate">{meal.name}</p>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      {meal.cuisine && (
+                        <span className="text-xs text-gray-400">{meal.cuisine}</span>
+                      )}
+                      {meal.prep_time_minutes && (
+                        <span className="text-xs text-gray-400">{meal.prep_time_minutes} min</span>
+                      )}
+                      {meal.calories_per_serving && (
+                        <span className="text-xs text-gray-400">{meal.calories_per_serving} cal</span>
+                      )}
+                    </div>
+                  </div>
+                  <span className="text-xs text-gray-400 capitalize flex-shrink-0">{meal.meal_type}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

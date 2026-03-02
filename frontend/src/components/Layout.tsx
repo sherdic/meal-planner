@@ -1,9 +1,9 @@
-import { ReactNode } from 'react'
+import { ReactNode, useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useAuthenticator } from '@aws-amplify/ui-react'
 import {
   CalendarDays, Heart, Coffee, Package, UtensilsCrossed,
-  Star, Settings, LogOut, ShoppingBag
+  Star, Settings, LogOut, ShoppingBag, AlertTriangle, X
 } from 'lucide-react'
 import clsx from 'clsx'
 
@@ -25,6 +25,19 @@ interface LayoutProps {
 export default function Layout({ children }: LayoutProps) {
   const { signOut } = useAuthenticator()
   const location = useLocation()
+  const [apiError, setApiError] = useState<{ message: string; status?: number; url?: string } | null>(null)
+
+  useEffect(() => {
+    function handleApiError(e: Event) {
+      const detail = (e as CustomEvent).detail
+      setApiError(detail)
+      // Auto-dismiss after 10 seconds
+      const t = setTimeout(() => setApiError(null), 10_000)
+      return () => clearTimeout(t)
+    }
+    window.addEventListener('remy-api-error', handleApiError)
+    return () => window.removeEventListener('remy-api-error', handleApiError)
+  }, [])
 
   return (
     <div className="flex h-screen bg-gray-50">
@@ -109,6 +122,27 @@ export default function Layout({ children }: LayoutProps) {
           </div>
         </nav>
       </main>
+
+      {/* Global API error toast */}
+      {apiError && (
+        <div className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-2rem)] max-w-lg">
+          <div className="bg-red-900 text-white rounded-xl shadow-xl px-4 py-3 flex items-start gap-3">
+            <AlertTriangle size={16} className="text-red-300 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium">
+                {apiError.status ? `Error ${apiError.status}` : 'Request failed'}
+              </p>
+              <p className="text-xs text-red-200 mt-0.5 break-words">{apiError.message}</p>
+              {apiError.url && (
+                <p className="text-[10px] text-red-300 mt-0.5 font-mono truncate">{apiError.url}</p>
+              )}
+            </div>
+            <button onClick={() => setApiError(null)} className="shrink-0 text-red-300 hover:text-white">
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

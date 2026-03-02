@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RotateCcw, MoreVertical, Check, X, ChevronRight, Star, Users, Home, MapPin } from 'lucide-react'
+import { RotateCcw, MoreVertical, Check, X, ChevronRight, Star, Users, Home, MapPin, Plus } from 'lucide-react'
 import clsx from 'clsx'
 
 interface DayScheduleInfo {
@@ -30,6 +30,7 @@ interface MealSlotProps {
   onRate?: (day: string, slot: string, rating: number) => void
   onChangeServings?: (day: string, slot: string, servings: number) => void
   onToggleSchedule?: (day: string, field: 'home_for_lunch' | 'home_for_dinner') => void
+  onPickMeal?: (day: string, slot: string) => void
 }
 
 const SOURCE_STYLES: Record<string, string> = {
@@ -49,7 +50,7 @@ const SOURCE_EMOJI: Record<string, string> = {
 
 export default function MealSlot({
   day, slot, meal, daySched, onReplan, onMarkCooked, onSkip, onViewRecipe, onRate,
-  onChangeServings, onToggleSchedule,
+  onChangeServings, onToggleSchedule, onPickMeal,
 }: MealSlotProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [ratingOpen, setRatingOpen] = useState(false)
@@ -75,7 +76,6 @@ export default function MealSlot({
         meal?.is_cooked && 'opacity-60',
         isEmpty && 'border-dashed border-gray-200 bg-gray-50',
       )}
-      style={{ zIndex: menuOpen || ratingOpen || servingsPicker ? 50 : undefined }}
     >
       {/* Meal info */}
       <div className="flex items-start justify-between gap-1">
@@ -107,6 +107,17 @@ export default function MealSlot({
           )}
         </div>
 
+        {/* Pick meal button for empty slots */}
+        {isEmpty && onPickMeal && (
+          <button
+            onClick={() => onPickMeal(day, slot)}
+            className="flex-shrink-0 p-1 rounded hover:bg-gray-200 transition-colors"
+            title="Add a meal"
+          >
+            <Plus size={13} className="text-gray-400" />
+          </button>
+        )}
+
         {/* Three-dot menu */}
         {meal && (
           <div className="relative flex-shrink-0">
@@ -119,8 +130,10 @@ export default function MealSlot({
 
             {menuOpen && (
               <>
-                <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-                <div className="absolute right-0 top-7 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-52 text-sm">
+                {/* Backdrop — z-40 covers all page content cleanly */}
+                <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+                {/* Dropdown — z-50 sits above backdrop */}
+                <div className="absolute right-0 top-7 z-50 bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-52 text-sm">
                   {onViewRecipe && (
                     <button
                       className="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center gap-2.5"

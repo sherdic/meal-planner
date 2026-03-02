@@ -26,13 +26,34 @@ apiClient.interceptors.request.use(async (config) => {
   return config
 })
 
-// Handle auth errors
+// Handle auth errors + dispatch global error events
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const status = error.response?.status
+    if (status === 401) {
       // Token expired — Amplify will handle refresh
       window.location.href = '/'
+    } else {
+      // Dispatch a global error event so any error toast can pick it up
+      const detail = error.response?.data?.detail
+      let message: string
+      if (typeof detail === 'string') {
+        message = detail
+      } else if (Array.isArray(detail)) {
+        message = detail.map((d: { msg?: string }) => d.msg || JSON.stringify(d)).join('; ')
+      } else if (status === 502 || status === 503) {
+        message = 'API Gateway / Lambda error — function may be cold-starting'
+      } else if (status === 504) {
+        message = 'Request timed out (API Gateway 29s limit)'
+      } else if (status === 500) {
+        message = 'Internal server error — check Lambda logs'
+      } else {
+        message = error.message || 'An unknown error occurred'
+      }
+      window.dispatchEvent(new CustomEvent('remy-api-error', {
+        detail: { message, status, url: error.config?.url },
+      }))
     }
     return Promise.reject(error)
   }

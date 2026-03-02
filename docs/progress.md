@@ -952,3 +952,62 @@ Multiple improvements to `MealSlot.tsx`:
 - Lambda patched via `C:/tmp/patch_lambda.py`
 - Frontend: `npm run build` → S3 sync → CloudFront invalidation `E1O4DGLSFOW17V`
 - Asana tasks marked complete: 1213495121950364, 1213476413847550, 1213476413847554, 1213476413847562, 1213476413847556, 1213476413847536, 1213476413847560
+
+---
+
+### Session 4 — 2026-03-02 (continued)
+
+#### Bug Fixes
+
+**MealSlot menu semi-transparent (reported by user)**
+Root cause: setting `z-index: 50` on the outer MealSlot card created a new stacking context that caused visual artefacts. Fixed by removing the outer div z-index entirely and instead using a proper layering pattern: the click-away backdrop uses `fixed inset-0 z-40` (covers all page content) and the dropdown uses `z-50` (above backdrop). The dinner-behind-lunch z-index bug is also fixed by this — z-40/z-50 are always above natural-flow elements at z-auto.
+
+**MealSlot servings change shows "Planned" after saving**
+Root cause: `db.update_meal_slot()` called `save_meal_plan_slot()` which did a full DynamoDB PUT (replace). Patching with just `{ servings: n }` replaced the entire slot record, wiping out `meal_name` and other fields. Fixed `update_meal_slot()` in `db/client.py` to merge with existing slot data before saving. Also fixed the `markCooked`/`skipSlot` query invalidation key from `['meal-plan', weekId]` → `['mealPlan', weekId]` (now correctly triggers cache refresh).
+
+**Files changed:** `frontend/src/components/MealSlot.tsx`, `backend/app/db/client.py`, `frontend/src/pages/Calendar.tsx`
+
+---
+
+#### Features Implemented
+
+**1213476413847566 — Global API error toast**
+Added response interceptor in `api/client.ts` that dispatches a `remy-api-error` custom event on any non-401 API failure. Includes human-readable messages for 502 (Lambda cold start), 504 (timeout), 500 (server error), and FastAPI validation errors. `Layout.tsx` listens for the event and shows a red toast at the bottom of the screen with the error status, message, and URL. Auto-dismisses after 10 seconds.
+
+**Files changed:** `frontend/src/api/client.ts`, `frontend/src/components/Layout.tsx`
+
+---
+
+**1213476413847568 — Meals page: meal_type + prep_time filters + ingredient count**
+- Added meal type filter (All / Lunch / Dinner) and prep time filter (Any / ≤20 / ≤30 / ≤45 / ≤60 min) to the Meals page filter row.
+- Added `useInventoryNames` hook and `countIngredientsOnHand()` helper. Each `MealCard` now shows an ingredient count badge (e.g. `📦 3/5`) in green when all ingredients are on hand, gray otherwise.
+
+**Files changed:** `frontend/src/pages/Meals.tsx`
+
+---
+
+**1213476413847544 — Manually add meal to meal period**
+Empty meal slots now show a `+` button. Clicking opens `PickMealModal` which:
+- Fetches the meal library
+- Provides search + meal_type filter
+- On selection: `PATCH /meals/plan/{weekId}/{day}/{slot}` with full meal data (meal_id, meal_name, source, calories, protein_g, prep_time_minutes, servings)
+- Invalidates `['mealPlan', weekId]` to update the calendar
+
+**Files changed:** `frontend/src/components/MealSlot.tsx`, `frontend/src/pages/Calendar.tsx`
+
+---
+
+**1213476413847546 + 1213476413847576 — Nutritional info per inventory ingredient**
+- `InventoryItemCreate` backend model gains 5 optional fields: `serving_size` (str), `calories_per_serving`, `protein_g`, `carbs_g`, `fat_g` (all Optional[float]).
+- Inventory Add form gains a "Nutrition per serving (optional)" section with serving size input + 4 numeric fields.
+- `InventoryItem` TypeScript type updated with the new fields.
+- Inventory list rows show calorie info inline if present (e.g. "2 units · 120 cal/100g").
+
+**Files changed:** `backend/app/routers/inventory.py`, `frontend/src/pages/Inventory.tsx`
+
+---
+
+#### Deployment (2026-03-02 session 4)
+- Lambda patched via `C:/tmp/patch_lambda.py`
+- Frontend: `npm run build` → S3 sync → CloudFront invalidation `E1O4DGLSFOW17V`
+- Asana tasks marked complete: 1213476413847566, 1213476413847568, 1213476413847544, 1213476413847546, 1213476413847576

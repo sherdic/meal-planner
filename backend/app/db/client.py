@@ -165,7 +165,10 @@ class DynamoDBClient:
         self._put(f"MEALPLAN#{week_id}", f"DAY#{day}#MEAL#{slot}", data)
 
     async def update_meal_slot(self, week_id: str, day: str, slot: str, data: dict):
-        await self.save_meal_plan_slot(week_id, day, slot, data)
+        """Merge data into existing slot (preserves meal_name, etc. on partial patches)."""
+        existing = await self.get_meal_plan_slot(week_id, day, slot) or {}
+        merged = {**existing, **data}
+        await self.save_meal_plan_slot(week_id, day, slot, merged)
 
     async def get_meal_plan_slot(self, week_id: str, day: str, slot: str) -> Optional[dict]:
         return self._get(f"MEALPLAN#{week_id}", f"DAY#{day}#MEAL#{slot}")

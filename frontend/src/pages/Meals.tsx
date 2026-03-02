@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../api/client'
-import { Plus, Pencil, Trash2, X, Save, Loader2, ChefHat, Clock, Users, Flame } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Save, Loader2, ChefHat, Clock, Users, Flame, Package } from 'lucide-react'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -55,6 +55,27 @@ function useMealsList() {
       return res.data.meals as Meal[]
     },
   })
+}
+
+function useInventoryNames() {
+  return useQuery({
+    queryKey: ['inventory-names'],
+    queryFn: async () => {
+      const res = await apiClient.get('/inventory/')
+      return (res.data.items as { name: string }[]).map(i => i.name.toLowerCase())
+    },
+    staleTime: 60_000,
+  })
+}
+
+function countIngredientsOnHand(
+  ingredients: { name: string }[],
+  invNames: string[],
+): number {
+  return ingredients.filter(ing => {
+    const ingLower = ing.name.toLowerCase()
+    return invNames.some(inv => ingLower.includes(inv) || inv.includes(ingLower))
+  }).length
 }
 
 function useCreateMeal() {
@@ -315,10 +336,12 @@ function MealCard({
   meal,
   onEdit,
   onDelete,
+  invNames,
 }: {
   meal: Meal
   onEdit: () => void
   onDelete: () => void
+  invNames: string[]
 }) {
   const cuisineColor: Record<string, string> = {
     Italian: 'bg-red-50 text-red-700',
@@ -380,10 +403,28 @@ function MealCard({
       </div>
 
       {meal.ingredients.length > 0 && (
-        <p className="text-xs text-gray-400 truncate">
-          {meal.ingredients.slice(0, 4).map(i => i.name).join(', ')}
-          {meal.ingredients.length > 4 ? ` +${meal.ingredients.length - 4} more` : ''}
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-gray-400 truncate flex-1">
+            {meal.ingredients.slice(0, 3).map(i => i.name).join(', ')}
+            {meal.ingredients.length > 3 ? ` +${meal.ingredients.length - 3} more` : ''}
+          </p>
+          {invNames.length > 0 && (
+            <span className="flex items-center gap-1 text-xs shrink-0" title="Ingredients on hand">
+              <Package size={11} className={
+                countIngredientsOnHand(meal.ingredients, invNames) === meal.ingredients.length
+                  ? 'text-green-500'
+                  : 'text-gray-400'
+              } />
+              <span className={
+                countIngredientsOnHand(meal.ingredients, invNames) === meal.ingredients.length
+                  ? 'text-green-600 font-medium'
+                  : 'text-gray-400'
+              }>
+                {countIngredientsOnHand(meal.ingredients, invNames)}/{meal.ingredients.length}
+              </span>
+            </span>
+          )}
+        </div>
       )}
     </div>
   )
@@ -393,6 +434,7 @@ function MealCard({
 
 export default function Meals() {
   const { data: meals, isLoading } = useMealsList()
+  const { data: invNames = [] } = useInventoryNames()
   const createMeal = useCreateMeal()
   const updateMeal = useUpdateMeal()
   const deleteMeal = useDeleteMeal()
@@ -401,6 +443,8 @@ export default function Meals() {
   const [editingMeal, setEditingMeal] = useState<Meal | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [filterCuisine, setFilterCuisine] = useState('')
+  const [filterType, setFilterType] = useState('')
+  const [filterMaxPrep, setFilterMaxPrep] = useState(0)
   const [search, setSearch] = useState('')
 
   async function handleSave(data: Omit<Meal, 'meal_id'>) {
@@ -431,7 +475,9 @@ export default function Meals() {
   const filtered = (meals || []).filter(m => {
     const matchesCuisine = !filterCuisine || m.cuisine === filterCuisine
     const matchesSearch = !search || m.name.toLowerCase().includes(search.toLowerCase())
-    return matchesCuisine && matchesSearch
+    const matchesType = !filterType || m.meal_type === filterType
+    const matchesPrep = !filterMaxPrep || !m.prep_time_minutes || m.prep_time_minutes <= filterMaxPrep
+    return matchesCuisine && matchesSearch && matchesType && matchesPrep
   })
 
   const cuisinesInUse = [...new Set((meals || []).map(m => m.cuisine).filter(Boolean))] as string[]
@@ -451,7 +497,7 @@ export default function Meals() {
 
       {/* Filters */}
       {(meals || []).length > 0 && (
-        <div className="flex gap-3 mb-4 flex-wrap">
+        <div className="flex gap-2 mb-4 flex-wrap">
           <input
             className="input flex-1 min-w-48 text-sm"
             placeholder="Search meals..."
@@ -459,7 +505,27 @@ export default function Meals() {
             onChange={e => setSearch(e.target.value)}
           />
           <select
-            className="input text-sm w-40"
+            className="input text-sm w-32"
+            value={filterType}
+            onChange={e => setFilterType(e.target.value)}
+          >
+            <option value="">All types</option>
+            <option value="lunch">Lunch</option>
+            <option value="dinner">Dinner</option>
+          </select>
+          <select
+            className="input text-sm w-36"
+            value={filterMaxPrep}
+            onChange={e => setFilterMaxPrep(Number(e.target.value))}
+          >
+            <option value={0}>Any prep time</option>
+            <option value={20}>≤ 20 min</option>
+            <option value={30}>≤ 30 min</option>
+            <option value={45}>≤ 45 min</option>
+            <option value={60}>≤ 60 min</option>
+          </select>
+          <select
+            className="input text-sm w-36"
             value={filterCuisine}
             onChange={e => setFilterCuisine(e.target.value)}
           >
@@ -497,6 +563,7 @@ export default function Meals() {
             <MealCard
               key={meal.meal_id}
               meal={meal}
+              invNames={invNames}
               onEdit={() => openEdit(meal)}
               onDelete={() => setDeleteConfirm(meal.meal_id)}
             />

@@ -26,6 +26,12 @@ class InventoryItemCreate(BaseModel):
     track_inventory: bool = True
     expiration_date: Optional[str] = None  # ISO date string
     notes: Optional[str] = None
+    # Nutritional info (per serving)
+    serving_size: Optional[str] = None       # e.g. "1 cup", "100g"
+    calories_per_serving: Optional[float] = None
+    protein_g: Optional[float] = None
+    carbs_g: Optional[float] = None
+    fat_g: Optional[float] = None
 
 
 class InventoryAdjust(BaseModel):
