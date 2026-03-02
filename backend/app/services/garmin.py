@@ -14,36 +14,41 @@ logger = logging.getLogger(__name__)
 
 
 def _get_garmin_client():
-    """Authenticate with Garmin Connect and return a client."""
+    """Authenticate with Garmin Connect and return a client.
+
+    garminconnect >= 0.2.x uses garth under the hood.
+    Session data is stored as JSON via client.garth.dump() / client.login(tokenstore=dict).
+    """
+    import json as _json
     from garminconnect import Garmin, GarminConnectAuthenticationError
     settings = get_settings()
     creds = settings.garmin_credentials
 
     client = Garmin(creds.get("email"), creds.get("password"))
 
-    # Try session token first
-    session_token = settings.garmin_session_token
-    if session_token:
+    # Try cached session (stored as JSON dict string)
+    session_data_str = settings.garmin_session_token
+    if session_data_str:
         try:
-            client.login(session_token)
+            session_data = _json.loads(session_data_str)
+            client.login(tokenstore=session_data)
+            logger.info("Garmin authenticated via cached session")
             return client
-        except Exception:
-            logger.info("Garmin session token expired, re-authenticating")
+        except Exception as e:
+            logger.info(f"Garmin session expired or invalid ({e}), re-authenticating")
 
     # Fall back to email/password
     try:
         client.login()
-        # Cache new session token
-        _save_session_token(client.get_session_token())
+        # Cache new session data (garminconnect 0.2.x garth API)
+        try:
+            session_data = client.garth.dump()
+            _save_session_token(_json.dumps(session_data))
+        except Exception as e:
+            logger.warning(f"Could not cache Garmin session: {e}")
         return client
     except GarminConnectAuthenticationError as e:
         logger.error(f"Garmin auth failed: {e}")
-        # Send Slack alert
-        from app.services.slack_client import send_message
-        import asyncio
-        asyncio.create_task(send_message(
-            "⚠️ Garmin authentication failed. Please verify your credentials in Settings."
-        ))
         raise
 
 
@@ -112,11 +117,17 @@ async def sync_daily_activity(sync_date: date = None) -> dict:
 
 
 async def complete_garmin_mfa(mfa_code: str):
-    """Complete Garmin MFA challenge."""
+    """Complete Garmin MFA challenge (garminconnect 0.2.x)."""
+    import json as _json
     from garminconnect import Garmin
     settings = get_settings()
     creds = settings.garmin_credentials
-    client = Garmin(creds.get("email"), creds.get("password"))
-    client.resume_login(mfa_code=mfa_code)
-    _save_session_token(client.get_session_token())
+    # With return_on_mfa=True, login() pauses at MFA; second call with mfa_token completes it
+    client = Garmin(creds.get("email"), creds.get("password"), return_on_mfa=True)
+    client.login()  # Reaches MFA challenge
+    client.login(mfa_token=mfa_code)  # Completes MFA
+    try:
+        _save_session_token(_json.dumps(client.garth.dump()))
+    except Exception as e:
+        logger.warning(f"Could not cache Garmin session after MFA: {e}")
     logger.info("Garmin MFA completed successfully")

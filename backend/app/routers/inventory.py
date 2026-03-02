@@ -193,13 +193,27 @@ async def parse_receipt(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"Claude could not process file: {e}")
 
     content = msg.content[0].text.strip()
+    # Strip markdown code fences
     content = re.sub(r'^```(?:json)?\s*', '', content)
     content = re.sub(r'\s*```$', '', content)
+    content = content.strip()
+
+    # If Claude wrapped JSON in text, try to extract the array
+    if not content.startswith('['):
+        import re as _re
+        m = _re.search(r'\[.*\]', content, _re.DOTALL)
+        if m:
+            content = m.group(0)
 
     try:
         items = json.loads(content)
     except json.JSONDecodeError:
-        raise HTTPException(status_code=422, detail="Could not parse Claude response as JSON")
+        # Return a clearer error with a hint about what went wrong
+        preview = content[:200] if content else "(empty response)"
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not read the receipt — try a clearer photo or a different angle. (Claude returned: {preview})"
+        )
 
     return {"items": items, "count": len(items)}
 

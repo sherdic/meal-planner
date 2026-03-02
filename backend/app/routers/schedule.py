@@ -19,6 +19,8 @@ class DaySchedule(BaseModel):
     home_for_dinner: bool = True
     lunch_guest_count: int = 0
     dinner_guest_count: int = 0
+    dinner_servings: Optional[int] = None  # None = use profile default
+    lunch_servings: Optional[int] = None   # None = use profile default
     notes: Optional[str] = None
 
 

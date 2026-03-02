@@ -43,6 +43,7 @@ export default function Calendar() {
   const qc = useQueryClient()
   const [replan, setReplan] = useState<ReplanState>({ open: false })
   const [recipe, setRecipe] = useState<RecipeState>({ open: false })
+  const [generating, setGenerating] = useState(false)
 
   async function markCooked(day: string, slot: string) {
     await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { is_cooked: true })
@@ -136,19 +137,39 @@ export default function Calendar() {
         </div>
       </div>
 
+      {/* Generating banner */}
+      {generating && (
+        <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 mb-4 text-sm text-blue-800">
+          <Loader2 size={16} className="animate-spin shrink-0" />
+          <span>Generating your plan — this takes ~30–60 seconds. You'll get a Slack message when it's ready, and the calendar will update automatically.</span>
+        </div>
+      )}
+
       {/* Week actions */}
       <div className="flex items-center gap-2 mb-4 flex-wrap">
-        {!plan && !isLoading && (
+        {!plan && !isLoading && !generating && (
           <button
-            onClick={() => generatePlan.mutate(weekId)}
-            disabled={generatePlan.isPending}
+            onClick={() => {
+              setGenerating(true)
+              generatePlan.mutate(weekId, {
+                onSuccess: () => {
+                  // Polling is handled in the hook; clear banner once plan loads
+                  const check = setInterval(() => {
+                    if (qc.getQueryData(['mealPlan', weekId])) {
+                      setGenerating(false)
+                      clearInterval(check)
+                    }
+                  }, 5_000)
+                  // Auto-clear banner after 3 min regardless
+                  setTimeout(() => { setGenerating(false); clearInterval(check) }, 180_000)
+                },
+                onError: () => setGenerating(false),
+              })
+            }}
+            disabled={generating}
             className="btn-primary text-sm flex items-center gap-2"
           >
-            {generatePlan.isPending ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <Plus size={14} />
-            )}
+            <Plus size={14} />
             Generate Plan
           </button>
         )}

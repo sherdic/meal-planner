@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useAuthenticator } from '@aws-amplify/ui-react'
 import {
   CalendarDays, Heart, Coffee, Package, UtensilsCrossed,
-  Star, Settings, LogOut
+  Star, Settings, LogOut, ShoppingBag
 } from 'lucide-react'
 import clsx from 'clsx'
 
@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { to: '/health', label: 'Health', icon: Heart },
   { to: '/meals', label: 'Meals', icon: UtensilsCrossed },
   { to: '/breakfasts', label: 'Breakfasts', icon: Coffee },
+  { to: '/hellofresh', label: 'HelloFresh', icon: ShoppingBag },
   { to: '/inventory', label: 'Inventory', icon: Package },
   { to: '/ratings', label: 'Ratings', icon: Star },
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -31,9 +32,7 @@ export default function Layout({ children }: LayoutProps) {
       <aside className="hidden md:flex flex-col w-64 bg-white border-r border-gray-200">
         {/* Logo */}
         <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-100">
-          <div className="w-10 h-10 bg-remy-600 rounded-xl flex items-center justify-center">
-            <span className="text-white text-lg font-bold">R</span>
-          </div>
+          <img src="/remy_claude.png" alt="Remy" className="w-10 h-10 rounded-xl object-cover" />
           <span className="text-xl font-bold text-gray-900">Remy</span>
         </div>
 
@@ -76,9 +75,7 @@ export default function Layout({ children }: LayoutProps) {
         {/* Mobile header */}
         <header className="md:hidden bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-remy-600 rounded-lg flex items-center justify-center">
-              <span className="text-white text-sm font-bold">R</span>
-            </div>
+            <img src="/remy_claude.png" alt="Remy" className="w-8 h-8 rounded-lg object-cover" />
             <span className="text-lg font-bold text-gray-900">Remy</span>
           </div>
           <span className="text-sm font-medium text-gray-600 capitalize">
@@ -91,16 +88,16 @@ export default function Layout({ children }: LayoutProps) {
           {children}
         </div>
 
-        {/* Mobile bottom nav */}
-        <nav className="md:hidden bg-white border-t border-gray-200 px-2 py-2 safe-area-bottom">
-          <div className="flex justify-around">
-            {NAV_ITEMS.slice(0, 5).map(({ to, label, icon: Icon }) => (
+        {/* Mobile bottom nav — all items, horizontally scrollable */}
+        <nav className="md:hidden bg-white border-t border-gray-200 py-1 safe-area-bottom">
+          <div className="flex overflow-x-auto px-1" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
                 className={({ isActive }) =>
                   clsx(
-                    'flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-xs font-medium transition-colors',
+                    'flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors shrink-0',
                     isActive ? 'text-remy-600' : 'text-gray-500'
                   )
                 }

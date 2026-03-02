@@ -24,11 +24,25 @@ export function useGenerateMealPlan() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (weekId: string) => {
+      // Returns 202 immediately — generation runs in background (~30-60s)
       const res = await apiClient.post(`/meals/plan/${weekId}/generate`)
-      return res.data
+      return res.data as { status: string; week_id: string }
     },
     onSuccess: (_, weekId) => {
-      qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
+      // Poll every 15s for up to 3 minutes, stop once plan data appears
+      let attempts = 0
+      const maxAttempts = 12
+      const interval = setInterval(async () => {
+        attempts++
+        try {
+          await apiClient.get(`/meals/plan/${weekId}`)
+          qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
+          clearInterval(interval)
+        } catch {
+          // 404 means plan not ready yet — keep polling
+          if (attempts >= maxAttempts) clearInterval(interval)
+        }
+      }, 15_000)
     },
   })
 }

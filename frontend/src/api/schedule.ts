@@ -12,6 +12,8 @@ export interface DaySchedule {
   home_for_dinner: boolean
   lunch_guest_count: number
   dinner_guest_count: number
+  dinner_servings?: number  // undefined = use profile default
+  lunch_servings?: number   // undefined = use profile default
   notes?: string
 }
 

@@ -691,3 +691,218 @@ Tasks:
 7. PWA icons for iPhone bookmarking
 8. Final testing, bug fixes
 9. Update docs/progress.md and mark complete
+
+---
+
+## Post-Phase-5 Bug Fixes & New Features (2026-03-02)
+
+### Bug Fixes
+
+#### 1. Lambda crash — `python_multipart` missing from zip
+
+**Symptom:** All API endpoints returning 500. `python-multipart` import failing even though `multipart/` directory was in zip.
+
+**Root cause:** `multipart/__init__.py` is a thin stub: `from python_multipart import *`. Only the stub was in the zip; the actual `python_multipart/` implementation package was missing.
+
+**Fix:** Added `python_multipart/` to `EXTRA_DIRS` in `C:/tmp/patch_lambda.py` so both packages are included. Also fixed `PATCH_FILES` to include `hellofresh.py` and `main.py`.
+
+**Impact:** Unblocked ALL endpoints simultaneously — Garmin save, calendar load, receipt upload, plan generation were all broken by this.
+
+---
+
+#### 2. Garmin session API changed in garminconnect 0.2.22
+
+**Symptom:** `'Garmin' object has no attribute 'get_session_token'`
+
+**Root cause:** `garminconnect==0.2.22` moved to `garth` backend. `get_session_token()` removed; session now serialized via `client.garth.dump()` (returns dict). `resume_login()` also removed; MFA now uses `return_on_mfa=True` constructor + `login(mfa_token=code)`.
+
+**Fix in `backend/app/services/garmin.py`:**
+- `client.login(session_token)` → `client.login(tokenstore=json.loads(session_data_str))`
+- `client.get_session_token()` → `json.dumps(client.garth.dump())`
+- `complete_garmin_mfa` rewritten to use `return_on_mfa=True` + `login(mfa_token=code)`
+
+Deployed via separate `C:/tmp/patch_garmin_sync.py` targeting `remy-garmin-sync` Lambda.
+
+---
+
+#### 3. DynamoDB scan — wrong `FilterExpression` syntax
+
+**Symptom:** "Failed to load HF boxes" immediately after HelloFresh feature deployed.
+
+**Root cause:** `list_hf_boxes` used `FilterExpression="begins_with(PK, :prefix)"` (string form, DynamoDB query language syntax). The boto3 resource API requires condition expression objects.
+
+**Fix in `backend/app/db/client.py`:**
+```python
+# Wrong:
+FilterExpression="begins_with(PK, :prefix)"
+# Correct:
+FilterExpression=Attr("PK").begins_with("HFBOX#")
+```
+
+---
+
+#### 4. Receipt parsing — Claude returns mixed text + JSON
+
+**Symptom:** "Could not parse receipt. Try a clearer photo."
+
+**Root cause:** Claude sometimes returns prose before the JSON array (e.g., "Here are the items I found: [...]"). `json.loads()` failed on the full response.
+
+**Fix in `backend/app/routers/inventory.py`:** Added regex fallback to extract `[...]` array from mixed-text responses. Also improved error message to include a preview of Claude's actual response for easier debugging.
+
+---
+
+#### 5. Slack Interactivity not configured
+
+**Symptom:** Slack buttons showed "This app is not configured to handle interactive responses."
+
+**Fix:** Navigated to api.slack.com/apps/A0AHQ8CG0PQ/interactive-messages, toggled Interactivity ON, set Request URL to `https://we4lru4mb9.execute-api.us-east-1.amazonaws.com/slack/interactive`.
+
+---
+
+### New Features
+
+#### 1. HelloFresh Box Tracker (new page)
+
+Full delivery tracking with DynamoDB storage (`PK=HFBOX#{delivery_date}`, `SK=USER#scott`).
+
+**Backend:**
+- `backend/app/routers/hellofresh.py` — full CRUD: list, create, get, update, patch-status, patch-meal-status, patch-free-item-status, delete, pending-meals
+- `backend/app/db/client.py` — `list_hf_boxes`, `get_hf_box`, `save_hf_box`, `delete_hf_box`
+- `backend/app/main.py` — registered `/api/hellofresh` router
+
+**Frontend:**
+- `frontend/src/api/hellofresh.ts` — React Query hooks for all endpoints
+- `frontend/src/pages/HelloFresh.tsx` — BoxCard, AddBoxForm, pending meals callout
+- `frontend/src/App.tsx` — `/hellofresh` route added
+- `frontend/src/components/Layout.tsx` — "HelloFresh" nav item with ShoppingBag icon
+
+**Planner integration:** `planner.py` fetches pending HF meals by name and includes them in Claude's planning prompt. Uses exact meal names in plan output.
+
+---
+
+#### 2. Variable meal count per HF box
+
+**Before:** Fixed 3 meal inputs in AddBoxForm.
+
+**After:** Dynamic array starting at 3, with:
+- **✕ button** next to each meal row to remove (minimum 1 kept)
+- **"+ Add another meal"** button at the bottom to add more
+- Supports 4, 5, or any number of meals per box
+
+---
+
+#### 3. Free item tracking per HF box
+
+HF includes a free item each week (breakfast, snack, dessert, lunch, or other).
+
+**Model added (`HFFreeItem`):**
+```python
+class HFFreeItem(BaseModel):
+    name: str
+    meal_type: str = "snack"   # breakfast | snack | dessert | lunch | other
+    status: str = "pending"    # pending | used | skipped
+```
+
+**UI (AddBoxForm):** Checkbox "Include free item this week" → reveals name input + meal_type dropdown.
+
+**UI (BoxCard):** Gift icon + color-coded type badge. "Mark Used" / "Skip" buttons appear once box is delivered.
+
+**Endpoint:** `PATCH /api/hellofresh/boxes/{delivery_date}/free-item` — updates free item status.
+
+**Planner integration:** `planner.py` collects pending free items separately and instructs Claude to schedule them in the appropriate slot based on `meal_type` (breakfast → morning, lunch → lunch slot, snack/dessert → treat or note).
+
+---
+
+#### 4. Default number of people in schedule settings
+
+**Before:** "People to cook for" only in User Profile section.
+
+**After:** Added "Cooking for X people" dropdown directly in the Default Weekly Schedule section of Settings.tsx. Saves to profile's `servings` field when changed alongside schedule save. Helps users update servings when adjusting the schedule context.
+
+---
+
+#### 5. App logo updated
+
+Replaced the "R" letter square with `remy_claude.png` in both desktop sidebar and mobile header in `Layout.tsx`. Image copied to `frontend/public/remy_claude.png`.
+
+---
+
+### Asana MCP Configuration
+
+Added Asana MCP server to `~/.claude.json` for bug tracking access:
+```json
+"mcpServers": {
+  "asana": {
+    "type": "http",
+    "url": "https://mcp.asana.com",
+    "headers": { "Authorization": "Bearer <PAT>" }
+  }
+}
+```
+Restart Claude Code to activate Asana tools in session.
+
+---
+
+### Deployment Notes
+
+All changes deployed via `C:/tmp/patch_lambda.py`:
+- Patches `remy-main` Lambda (FastAPI app)
+- Also patches `remy-garmin-sync` Lambda via `C:/tmp/patch_garmin_sync.py`
+- Frontend: `npm run build` → `aws s3 sync` → CloudFront invalidation
+
+---
+
+## Session 3 — 2026-03-02
+
+### Bug Fixes
+
+#### 1. Generate Plan — Lambda timeout + async fix
+
+**Problem:** The "Generate Plan" button fired a POST but the plan never appeared. Root cause was two-layered:
+1. Lambda timeout was 30 seconds — Claude's meal-plan generation takes ~30–60s.
+2. Mangum (ASGI adapter) waits for FastAPI `BackgroundTasks` to complete before returning the HTTP response, so the API Gateway's 29s timeout was hit before the 202 was ever sent.
+
+**Fix:**
+- Increased Lambda timeout to 300s: `aws lambda update-function-configuration --function-name remy-main --timeout 300`
+- Replaced `BackgroundTasks` with Lambda self-invocation using `InvocationType='Event'` (truly async — returns immediately).
+- `meals.py` trigger endpoint now uses `boto3.client("lambda").invoke(InvocationType="Event", ...)` with `background_action: generate_meal_plan` payload.
+- `main.py` handler wrapper checks for `background_action` events and dispatches directly to `planner.generate_meal_plan()` without going through Mangum/FastAPI.
+
+**Files changed:** `backend/app/routers/meals.py`, `backend/app/main.py`
+
+---
+
+#### 2. HF Box Editing
+
+Added inline edit form for HelloFresh delivery boxes. Pencil icon in `BoxCard` header opens `EditBoxForm` component allowing edit of meal names, free item details, and notes. Uses existing `PUT /hellofresh/boxes/{delivery_date}` endpoint.
+
+**Files changed:** `frontend/src/pages/HelloFresh.tsx`
+
+---
+
+#### 3. Garmin Credentials Saved State UI
+
+**Problem:** After saving Garmin credentials in Settings, the form would flash "Credentials saved" for 3 seconds then revert to the entry form. Page refresh always showed the entry form.
+
+**Fix:** Persist a DynamoDB flag (`PK=USER#scott SK=GARMIN_CREDS_SAVED`) when credentials are saved to Secrets Manager. `GET /health/garmin/status` now returns `credentials_saved: bool`. Settings page queries this on mount — shows green "Credentials saved" box with last sync time, plus a "Re-enter credentials" button to toggle back to the form.
+
+**Files changed:** `backend/app/db/client.py`, `backend/app/routers/health.py`, `frontend/src/pages/Settings.tsx`
+
+---
+
+#### 4. Reminder Edit + Schedule Display
+
+- Added `parseCronSchedule()` helper that converts EventBridge cron expressions (e.g. `cron(30 18 ? * MON-FRI *)`) to human-readable strings (e.g. `🕐 Weekdays at 6:30 PM ET`).
+- Each reminder now shows its schedule below the name.
+- Pencil icon opens an inline edit form with fields for name, message, day pattern, time, timezone, and enabled toggle. Uses `PUT /reminders/{name}`.
+
+**Files changed:** `frontend/src/pages/Settings.tsx`
+
+---
+
+### New Asana Tasks (queued for implementation)
+
+Batch of 15+ tasks added covering:
+- **Bugs:** Three-dot menu z-index (hidden behind dinner row), Garmin sync not working
+- **Changes:** Show full meal name, larger 3-dot menu
+- **Features:** Change servings from 3-dot menu, override home/away from 3-dot, confirm schedule before planning week, display API/Lambda errors, edit inventory items (name/unit), add items to Kroger cart, view Kroger cart, barcode scan for inventory, preferred brand/size per inventory item, build meals from ingredients+dishes, build dishes from ingredients, nutritional info per ingredient, calculate nutritional info from ingredients, meals page filter + ingredient count, scale servings on recipes, scaling alters Kroger cart, manually add meal/dish to meal period

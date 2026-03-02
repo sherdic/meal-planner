@@ -10,6 +10,7 @@ import Inventory from './pages/Inventory'
 import Preferences from './pages/Preferences'
 import Ratings from './pages/Ratings'
 import Settings from './pages/Settings'
+import HelloFresh from './pages/HelloFresh'
 
 function AuthenticatedApp() {
   return (
@@ -24,6 +25,7 @@ function AuthenticatedApp() {
         <Route path="/preferences" element={<Preferences />} />
         <Route path="/ratings" element={<Ratings />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/hellofresh" element={<HelloFresh />} />
         <Route path="*" element={<Navigate to="/calendar" replace />} />
       </Routes>
     </Layout>

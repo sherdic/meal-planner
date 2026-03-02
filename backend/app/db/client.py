@@ -356,7 +356,15 @@ class DynamoDBClient:
     async def get_garmin_summary(self, sync_date: str) -> Optional[dict]:
         return self._get(f"GARMIN#{sync_date}", "SUMMARY")
 
+    async def save_garmin_creds_flag(self):
+        """Record that Garmin credentials have been saved."""
+        self._put(f"USER#{USER_ID}", "GARMIN_CREDS_SAVED", {"credentials_saved": True})
+
     async def get_garmin_status(self) -> Optional[dict]:
+        # Check if credentials have been saved
+        creds_item = self._get(f"USER#{USER_ID}", "GARMIN_CREDS_SAVED")
+        credentials_saved = bool(creds_item and creds_item.get("credentials_saved"))
+
         # Get most recent Garmin sync
         resp = self._table.scan(
             FilterExpression=Attr("PK").begins_with("GARMIN#") & Attr("SK").eq("SUMMARY"),
@@ -364,9 +372,9 @@ class DynamoDBClient:
         )
         items = resp.get("Items", [])
         if not items:
-            return {"connected": False, "last_sync": None}
+            return {"connected": False, "credentials_saved": credentials_saved, "last_sync": None}
         latest = max(items, key=lambda x: x.get("PK", ""))
-        return {"connected": True, "last_sync": latest.get("updated_at")}
+        return {"connected": True, "credentials_saved": credentials_saved, "last_sync": latest.get("updated_at")}
 
     # ── Reminders ──────────────────────────────────────────────────────────
 
@@ -411,6 +419,27 @@ class DynamoDBClient:
 
     async def save_hellofresh_meal(self, hf_id: str, data: dict):
         self._put(f"HF#{hf_id}", "META", data)
+
+    # ── HelloFresh Boxes ───────────────────────────────────────────────────
+    # PK=HFBOX#{delivery_date}  SK=USER#scott
+    # Stores: delivery_date, status (upcoming|delivered|done), meals[]
+
+    async def list_hf_boxes(self, limit: int = 10) -> list[dict]:
+        """Return recent + upcoming HF boxes sorted by delivery_date desc."""
+        resp = self._table.scan(
+            FilterExpression=Attr("PK").begins_with("HFBOX#"),
+        )
+        boxes = resp.get("Items", [])
+        return sorted(boxes, key=lambda x: x.get("delivery_date", ""), reverse=True)[:limit]
+
+    async def get_hf_box(self, delivery_date: str) -> Optional[dict]:
+        return self._get(f"HFBOX#{delivery_date}", f"USER#{USER_ID}")
+
+    async def save_hf_box(self, delivery_date: str, data: dict):
+        self._put(f"HFBOX#{delivery_date}", f"USER#{USER_ID}", data)
+
+    async def delete_hf_box(self, delivery_date: str):
+        self._delete(f"HFBOX#{delivery_date}", f"USER#{USER_ID}")
 
     # ── Replan Status ──────────────────────────────────────────────────────
 

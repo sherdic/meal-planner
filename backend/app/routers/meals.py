@@ -94,12 +94,26 @@ async def get_meal_plan(week_id: str):
     return plan
 
 
-@router.post("/plan/{week_id}/generate")
+@router.post("/plan/{week_id}/generate", status_code=202)
 async def trigger_meal_plan(week_id: str):
-    """Manually trigger meal plan generation for a given week."""
-    from app.services.planner import generate_meal_plan
-    plan = await generate_meal_plan(week_id)
-    return plan
+    """Trigger meal plan generation via async Lambda self-invocation.
+
+    Returns 202 immediately. A separate Lambda invocation runs the generation
+    (~30-60s) without hitting the 29-second API Gateway timeout.
+    A Slack notification is sent when the plan is ready.
+    """
+    import boto3
+    import json
+    import os
+
+    function_name = os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "remy-main")
+    client = boto3.client("lambda", region_name=os.environ.get("AWS_REGION_NAME", "us-east-1"))
+    client.invoke(
+        FunctionName=function_name,
+        InvocationType="Event",  # Async — returns immediately, no timeout concern
+        Payload=json.dumps({"background_action": "generate_meal_plan", "week_id": week_id}).encode(),
+    )
+    return {"status": "generating", "week_id": week_id}
 
 
 @router.patch("/plan/{week_id}/{day}/{meal_slot}")

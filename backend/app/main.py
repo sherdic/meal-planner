@@ -26,6 +26,7 @@ from app.routers import (
     replan,
     auth,
     profile,
+    hellofresh,
 )
 
 # ── Logging ────────────────────────────────────────────────────────────────
@@ -108,8 +109,30 @@ app.include_router(preferences.router, prefix="/api/preferences", tags=["prefere
 app.include_router(reminders.router, prefix="/api/reminders", tags=["reminders"])
 app.include_router(replan.router, prefix="/api/replan", tags=["replan"])
 app.include_router(profile.router, prefix="/api/profile", tags=["profile"])
+app.include_router(hellofresh.router, prefix="/api/hellofresh", tags=["hellofresh"])
 
 
 # ── Lambda Handler ─────────────────────────────────────────────────────────
 # Mangum wraps the ASGI app for Lambda + API Gateway HTTP API
-handler = Mangum(app, lifespan="off")
+_mangum_handler = Mangum(app, lifespan="off")
+
+
+def handler(event, context):
+    """Lambda entry point — handles HTTP API (via Mangum) and background jobs.
+
+    Background jobs are invoked asynchronously via boto3 Lambda.invoke with
+    InvocationType='Event' so the HTTP path can return 202 immediately without
+    hitting the 29-second API Gateway timeout.
+    """
+    import asyncio
+
+    # Background job: generate meal plan
+    if event.get("background_action") == "generate_meal_plan":
+        from app.services.planner import generate_meal_plan
+        week_id = event["week_id"]
+        logger.info(f"Background job: generating meal plan for {week_id}")
+        asyncio.run(generate_meal_plan(week_id))
+        return {"status": "done", "week_id": week_id}
+
+    # Normal HTTP request — delegate to Mangum
+    return _mangum_handler(event, context)

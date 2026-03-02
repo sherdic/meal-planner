@@ -66,6 +66,28 @@ async def generate_meal_plan(week_id: str) -> dict:
     breakfasts_weekend = await db.list_breakfasts(schedule_type="WEEKEND")
     meal_library = await db.list_meals(limit=100)
     treat_history = await db.get_last_n_treats(10)
+    # HF boxes: get pending meals and free items from upcoming/delivered boxes
+    hf_boxes = await db.list_hf_boxes(limit=6)
+    pending_hf_meals = []
+    pending_hf_free_items = []
+    for box in hf_boxes:
+        if box.get("status") == "done":
+            continue
+        for meal in box.get("meals", []):
+            if meal.get("status") == "pending":
+                pending_hf_meals.append({
+                    "name": meal.get("name"),
+                    "delivery_date": box.get("delivery_date"),
+                    "box_status": box.get("status"),
+                })
+        fi = box.get("free_item")
+        if fi and fi.get("status") == "pending":
+            pending_hf_free_items.append({
+                "name": fi.get("name"),
+                "meal_type": fi.get("meal_type", "other"),
+                "delivery_date": box.get("delivery_date"),
+                "box_status": box.get("status"),
+            })
     current_weight = goals.get("current_weight_lbs", 175)
     goal_weight = goals.get("goal_weight_lbs", 165)
     servings = profile.get("servings", 2)
@@ -105,6 +127,10 @@ You are Remy, a meal planning assistant for Scott. Generate a complete weekly me
 {json.dumps(schedule_days, indent=2)}
 
 Note: Only plan meals for days/slots where Scott is home (home_for_dinner=true, etc.)
+Per-day servings: each day may have `dinner_servings` and/or `lunch_servings` set.
+Use those values for that specific meal slot when planning portions and leftovers.
+If not set, fall back to the global default of {servings} people.
+When a day cooks more servings than consumed that night, plan the extra as a leftover the following day.
 
 ## Current Inventory
 {json.dumps([{
@@ -147,10 +173,23 @@ Weekend: {json.dumps([{
 {json.dumps(prefs, indent=2)}
 
 ## HelloFresh Box
-- 3 meals / 2 servings each, delivered Monday
-- Cook one serving night-of, reheat second serving next night (auto-leftover)
-- Map HelloFresh meals to: Monday dinner, Wednesday dinner, Friday dinner (or as best fits schedule)
-- If no HelloFresh meals are in the library yet, choose 3 home-cooked dinners for those slots instead
+{f"""The following HF meals are currently pending (delivered, not yet cooked):
+{json.dumps(pending_hf_meals, indent=2)}
+- Use these EXACT meal names for HF dinner slots
+- Each HF meal = 2 servings; if cooking for {servings} person(s), plan leftover for next dinner slot
+- Map to: the most convenient dinner slots in the week (Mon/Wed/Fri preferred)""" if pending_hf_meals else """- No HelloFresh meals pending this week — choose 3 home-cooked dinners instead
+- Standard HF delivery: 3 meals / 2 servings each (usually delivered Monday)
+- If an HF box arrives mid-week, those meals will appear in future plans"""}
+
+{f"""## HelloFresh Free Item(s)
+{json.dumps(pending_hf_free_items, indent=2)}
+- Schedule each free item in the appropriate meal slot based on its meal_type:
+  - "breakfast" → plan as a weekend breakfast or any convenient morning
+  - "lunch" → plan as a weekday or weekend lunch
+  - "snack" → note in the weekly treat or as an afternoon snack (no separate slot needed)
+  - "dessert" → include as the weekly treat suggestion or a dessert note
+  - "other" → use your best judgment for the most fitting slot
+- Use the EXACT item name when scheduling it""" if pending_hf_free_items else ""}
 
 ## Diversity Rules (ENFORCE THESE)
 - No protein source (chicken/beef/pork/fish/plant) used more than 3x per week

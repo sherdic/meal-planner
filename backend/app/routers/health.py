@@ -91,7 +91,10 @@ async def save_garmin_credentials(creds: GarminCredentials):
     current["email"] = creds.email
     current["password"] = creds.password
     client.update_secret(SecretId="remy/garmin", SecretString=json.dumps(current))
-    return {"message": "Garmin credentials saved."}
+    # Record credentials saved flag in DynamoDB so the UI can show connected state
+    db = get_db()
+    await db.save_garmin_creds_flag()
+    return {"message": "Garmin credentials saved.", "credentials_saved": True}
 
 
 @router.post("/garmin/sync")
