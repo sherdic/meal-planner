@@ -1,6 +1,11 @@
 import { useState } from 'react'
-import { RotateCcw, MoreVertical, Check, X, ChevronRight, Star } from 'lucide-react'
+import { RotateCcw, MoreVertical, Check, X, ChevronRight, Star, Users, Home, MapPin } from 'lucide-react'
 import clsx from 'clsx'
+
+interface DayScheduleInfo {
+  home_for_lunch: boolean
+  home_for_dinner: boolean
+}
 
 interface MealSlotProps {
   day: string
@@ -14,13 +19,17 @@ interface MealSlotProps {
     prep_time_minutes?: number
     is_cooked?: boolean
     is_skipped?: boolean
+    servings?: number
   }
   weekId: string
+  daySched?: DayScheduleInfo
   onReplan?: (day: string, slot: string) => void
   onMarkCooked?: (day: string, slot: string) => void
   onSkip?: (day: string, slot: string) => void
   onViewRecipe?: (day: string, slot: string) => void
   onRate?: (day: string, slot: string, rating: number) => void
+  onChangeServings?: (day: string, slot: string, servings: number) => void
+  onToggleSchedule?: (day: string, field: 'home_for_lunch' | 'home_for_dinner') => void
 }
 
 const SOURCE_STYLES: Record<string, string> = {
@@ -39,17 +48,24 @@ const SOURCE_EMOJI: Record<string, string> = {
 }
 
 export default function MealSlot({
-  day, slot, meal, onReplan, onMarkCooked, onSkip, onViewRecipe, onRate,
+  day, slot, meal, daySched, onReplan, onMarkCooked, onSkip, onViewRecipe, onRate,
+  onChangeServings, onToggleSchedule,
 }: MealSlotProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [ratingOpen, setRatingOpen] = useState(false)
   const [hoverStar, setHoverStar] = useState(0)
+  const [servingsPicker, setServingsPicker] = useState(false)
+  const [servingsVal, setServingsVal] = useState(meal?.servings ?? 2)
 
   const source = meal?.source || 'empty'
   const slotStyle = SOURCE_STYLES[source] || 'bg-white'
   const emoji = SOURCE_EMOJI[source] || ''
   const mealName = meal?.meal_name || (slot === 'breakfast' ? 'Breakfast' : meal ? 'Planned' : 'No meal')
   const isEmpty = !meal
+
+  // Determine home/away for this slot
+  const schedField = slot === 'lunch' ? 'home_for_lunch' : slot === 'dinner' ? 'home_for_dinner' : null
+  const isHome = schedField ? (daySched?.[schedField] ?? true) : true
 
   return (
     <div
@@ -59,14 +75,15 @@ export default function MealSlot({
         meal?.is_cooked && 'opacity-60',
         isEmpty && 'border-dashed border-gray-200 bg-gray-50',
       )}
+      style={{ zIndex: menuOpen || ratingOpen || servingsPicker ? 50 : undefined }}
     >
       {/* Meal info */}
       <div className="flex items-start justify-between gap-1">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
-            {emoji && <span className="text-xs">{emoji}</span>}
+            {emoji && <span className="text-xs flex-shrink-0">{emoji}</span>}
             <span className={clsx(
-              'text-xs font-medium truncate',
+              'text-xs font-medium leading-tight',
               meal?.is_cooked ? 'line-through text-gray-400' : 'text-gray-800',
               isEmpty && 'text-gray-400 italic',
             )}>
@@ -76,7 +93,7 @@ export default function MealSlot({
 
           {/* Nutrition mini-bar */}
           {meal && !meal.is_skipped && (meal.calories || meal.protein_g) && (
-            <div className="flex items-center gap-2 mt-1">
+            <div className="flex items-center gap-2 mt-1 flex-wrap">
               {meal.calories && (
                 <span className="text-[10px] text-gray-500">{meal.calories} cal</span>
               )}
@@ -95,53 +112,71 @@ export default function MealSlot({
           <div className="relative flex-shrink-0">
             <button
               onClick={() => setMenuOpen(!menuOpen)}
-              className="p-1 rounded hover:bg-black/10 transition-colors"
+              className="p-1.5 rounded hover:bg-black/10 transition-colors"
             >
-              <MoreVertical size={12} className="text-gray-400" />
+              <MoreVertical size={14} className="text-gray-400" />
             </button>
 
             {menuOpen && (
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-                <div className="absolute right-0 top-6 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-40 text-xs">
+                <div className="absolute right-0 top-7 z-20 bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-52 text-sm">
                   {onViewRecipe && (
                     <button
-                      className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2"
+                      className="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center gap-2.5"
                       onClick={() => { onViewRecipe(day, slot); setMenuOpen(false) }}
                     >
-                      <ChevronRight size={12} /> View Recipe
+                      <ChevronRight size={14} /> View Recipe
                     </button>
                   )}
                   {!meal.is_cooked && onMarkCooked && (
                     <button
-                      className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2 text-green-700"
+                      className="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center gap-2.5 text-green-700"
                       onClick={() => { onMarkCooked(day, slot); setMenuOpen(false) }}
                     >
-                      <Check size={12} /> Mark Cooked
+                      <Check size={14} /> Mark Cooked
                     </button>
                   )}
                   {onRate && meal.is_cooked && (
                     <button
-                      className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2 text-amber-600"
+                      className="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center gap-2.5 text-amber-600"
                       onClick={() => { setRatingOpen(true); setMenuOpen(false) }}
                     >
-                      <Star size={12} /> Rate Meal
+                      <Star size={14} /> Rate Meal
+                    </button>
+                  )}
+                  {onChangeServings && (
+                    <button
+                      className="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center gap-2.5 text-gray-700"
+                      onClick={() => { setServingsVal(meal.servings ?? 2); setServingsPicker(true); setMenuOpen(false) }}
+                    >
+                      <Users size={14} /> Change Servings
+                      {meal.servings && <span className="ml-auto text-gray-400 text-xs">({meal.servings})</span>}
+                    </button>
+                  )}
+                  {schedField && onToggleSchedule && (
+                    <button
+                      className="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center gap-2.5 text-gray-700"
+                      onClick={() => { onToggleSchedule(day, schedField); setMenuOpen(false) }}
+                    >
+                      {isHome ? <MapPin size={14} className="text-orange-500" /> : <Home size={14} className="text-blue-500" />}
+                      {isHome ? `Mark Away for ${slot}` : `Mark Home for ${slot}`}
                     </button>
                   )}
                   {onReplan && (
                     <button
-                      className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2 text-blue-700"
+                      className="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center gap-2.5 text-blue-700"
                       onClick={() => { onReplan(day, slot); setMenuOpen(false) }}
                     >
-                      <RotateCcw size={12} /> Replan
+                      <RotateCcw size={14} /> Replan
                     </button>
                   )}
                   {onSkip && !meal.is_skipped && (
                     <button
-                      className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2 text-gray-500"
+                      className="w-full text-left px-4 py-2 hover:bg-gray-50 flex items-center gap-2.5 text-gray-500"
                       onClick={() => { onSkip(day, slot); setMenuOpen(false) }}
                     >
-                      <X size={12} /> Skip
+                      <X size={14} /> Skip
                     </button>
                   )}
                 </div>
@@ -150,6 +185,31 @@ export default function MealSlot({
           </div>
         )}
       </div>
+
+      {/* Servings picker */}
+      {servingsPicker && onChangeServings && (
+        <div className="absolute inset-x-0 bottom-0 z-30 bg-white border border-blue-200 rounded-lg p-2.5 shadow-lg">
+          <p className="text-[10px] text-gray-500 mb-1.5">Servings:</p>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setServingsVal(v => Math.max(1, v - 1))}
+              className="w-7 h-7 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold flex items-center justify-center"
+            >−</button>
+            <span className="text-sm font-semibold w-6 text-center">{servingsVal}</span>
+            <button
+              onClick={() => setServingsVal(v => v + 1)}
+              className="w-7 h-7 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold flex items-center justify-center"
+            >+</button>
+            <button
+              onClick={() => { onChangeServings(day, slot, servingsVal); setServingsPicker(false) }}
+              className="ml-auto text-xs bg-remy-600 text-white rounded-md px-2.5 py-1.5 hover:bg-remy-700"
+            >Save</button>
+            <button onClick={() => setServingsPicker(false)} className="text-gray-300 hover:text-gray-500">
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Inline star rating popup */}
       {ratingOpen && onRate && (

@@ -65,3 +65,16 @@ export function useToggleAlwaysStock() {
     },
   })
 }
+
+export function useUpdateInventoryItem() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: Record<string, unknown> }) => {
+      const res = await apiClient.put(`/inventory/${id}`, data)
+      return res.data
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['inventory'] })
+    },
+  })
+}

@@ -906,3 +906,49 @@ Batch of 15+ tasks added covering:
 - **Bugs:** Three-dot menu z-index (hidden behind dinner row), Garmin sync not working
 - **Changes:** Show full meal name, larger 3-dot menu
 - **Features:** Change servings from 3-dot menu, override home/away from 3-dot, confirm schedule before planning week, display API/Lambda errors, edit inventory items (name/unit), add items to Kroger cart, view Kroger cart, barcode scan for inventory, preferred brand/size per inventory item, build meals from ingredients+dishes, build dishes from ingredients, nutritional info per ingredient, calculate nutritional info from ingredients, meals page filter + ingredient count, scale servings on recipes, scaling alters Kroger cart, manually add meal/dish to meal period
+
+---
+
+### Session 3 (continued) — MealSlot + Calendar + Inventory
+
+#### 1. MealSlot — z-index bug, full name, larger menu, servings, home/away
+
+Multiple improvements to `MealSlot.tsx`:
+
+- **Z-index fix (bug 1213495121950364):** The outer `<div>` now gets `style={{ zIndex: menuOpen || ratingOpen || servingsPicker ? 50 : undefined }}`. This creates a proper stacking context when the menu is open so dinner rows no longer paint over lunch/breakfast dropdowns.
+- **Full meal name display (change 1213476413847550):** Removed `truncate` class; name now wraps via `leading-tight`. On desktop the card width is constrained so this is readable without overflow.
+- **Larger menu (change 1213476413847554):** Menu width increased `w-40` → `w-52`, font `text-xs` → `text-sm`, padding `py-1.5 px-3` → `py-2 px-4`, icons `size={12}` → `size={14}`, button hit area increased (`p-1.5`).
+- **Change Servings (feature 1213476413847562):** New `onChangeServings` prop + "Change Servings" menu item. Opens an inline servings picker (`−` / count / `+` / Save) within the card. Saves via `PATCH /meals/plan/{weekId}/{day}/{slot}` with `{servings: n}`.
+- **Home/Away override (feature 1213476413847556):** New `daySched` and `onToggleSchedule` props. For lunch/dinner slots, menu shows "Mark Away for lunch" or "Mark Home for dinner". Toggling away→home also triggers the Replan modal for that slot.
+
+**Files changed:** `frontend/src/components/MealSlot.tsx`
+
+---
+
+#### 2. Calendar — new MealSlot props + schedule confirmation modal
+
+- All `<MealSlot>` renders (desktop grid + mobile cards) now pass `daySched`, `onChangeServings`, `onToggleSchedule`.
+- `changeServings()` function: calls `apiClient.patch` then invalidates `['mealPlan', weekId]`.
+- `handleToggleScheduleFromSlot()` function: calls `toggleDaySlot` + opens replan modal when switching away→home.
+- `doGeneratePlan()` function: extracted the actual generate+poll logic from the button's onClick.
+- **Pre-plan confirmation modal (feature 1213476413847560):** "Generate Plan" button now opens a modal (`showPlanConfirm` state) showing the full week schedule as a grid of togglable Coffee ☕ (lunch) / UtensilsCrossed 🍽️ (dinner) buttons per day. User can adjust toggles before confirming. "Generate Plan" in the modal calls `doGeneratePlan()`.
+
+**Files changed:** `frontend/src/pages/Calendar.tsx`
+
+---
+
+#### 3. Inventory — inline edit for name and unit (feature 1213476413847536)
+
+- Added `useUpdateInventoryItem` hook to `frontend/src/api/inventory.ts` — calls `PUT /inventory/{id}` with full item body.
+- Added `editingId` + `editForm` state to `Inventory.tsx`.
+- Each inventory item row now has a pencil (✏️) button that switches the row into inline edit mode: shows name input + unit input + green ✓ save button + grey ✗ cancel button.
+- On save: calls `updateItem.mutateAsync()` with the updated name/unit merged onto the existing item data.
+
+**Files changed:** `frontend/src/api/inventory.ts`, `frontend/src/pages/Inventory.tsx`
+
+---
+
+#### Deployment (2026-03-02)
+- Lambda patched via `C:/tmp/patch_lambda.py`
+- Frontend: `npm run build` → S3 sync → CloudFront invalidation `E1O4DGLSFOW17V`
+- Asana tasks marked complete: 1213495121950364, 1213476413847550, 1213476413847554, 1213476413847562, 1213476413847556, 1213476413847536, 1213476413847560

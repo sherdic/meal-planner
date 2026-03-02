@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
-import { Plus, Package, Star, Loader2, Search, ShoppingCart, Receipt, CheckCircle, X } from 'lucide-react'
-import { useInventory, useAddInventoryItem, useAdjustInventory, useTogglePantryStaple, useToggleAlwaysStock } from '../api/inventory'
+import { Plus, Package, Star, Loader2, Search, ShoppingCart, Receipt, CheckCircle, X, Pencil, Check } from 'lucide-react'
+import { useInventory, useAddInventoryItem, useAdjustInventory, useTogglePantryStaple, useToggleAlwaysStock, useUpdateInventoryItem } from '../api/inventory'
 import { apiClient } from '../api/client'
 import { useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
@@ -22,6 +22,7 @@ export default function Inventory() {
   const adjustItem = useAdjustInventory()
   const toggleStaple = useTogglePantryStaple()
   const toggleAlwaysStock = useToggleAlwaysStock()
+  const updateItem = useUpdateInventoryItem()
   const qc = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -29,6 +30,8 @@ export default function Inventory() {
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ name: '', quantity: '', unit: '', is_pantry_staple: false })
   const [pantryOnly, setPantryOnly] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editForm, setEditForm] = useState({ name: '', unit: '' })
 
   // Receipt upload state
   const [receiptParsing, setReceiptParsing] = useState(false)
@@ -145,57 +148,112 @@ export default function Inventory() {
         <div className="space-y-2">
           {filtered.map((item) => (
             <div key={item.ingredient_id}
-              className="flex items-center justify-between py-2.5 px-3 bg-white rounded-lg border border-gray-200">
-              <div className="flex items-center gap-2 flex-1 min-w-0">
-                {item.is_pantry_staple && (
-                  <Star size={12} className="text-amber-400 flex-shrink-0" fill="currentColor" />
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-medium text-gray-800 truncate">{item.name}</span>
-                    {item.always_stock && (
-                      <span className="text-xs bg-green-50 text-green-600 border border-green-200 rounded px-1 flex-shrink-0">
-                        Kroger skip
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-gray-400">{item.quantity} {item.unit}</div>
+              className="py-2.5 px-3 bg-white rounded-lg border border-gray-200">
+              {editingId === item.ingredient_id ? (
+                /* Inline edit form */
+                <div className="flex items-center gap-2">
+                  <input
+                    className="input flex-1 text-sm py-1 px-2 h-8"
+                    value={editForm.name}
+                    onChange={(e) => setEditForm(f => ({ ...f, name: e.target.value }))}
+                    placeholder="Name"
+                    autoFocus
+                  />
+                  <input
+                    className="input w-20 text-sm py-1 px-2 h-8"
+                    value={editForm.unit}
+                    onChange={(e) => setEditForm(f => ({ ...f, unit: e.target.value }))}
+                    placeholder="Unit"
+                  />
+                  <button
+                    onClick={async () => {
+                      await updateItem.mutateAsync({
+                        id: item.ingredient_id,
+                        data: {
+                          ...item,
+                          name: editForm.name.trim() || item.name,
+                          unit: editForm.unit.trim() || item.unit,
+                        },
+                      })
+                      setEditingId(null)
+                    }}
+                    disabled={updateItem.isPending}
+                    className="w-7 h-7 rounded-md bg-green-100 text-green-600 hover:bg-green-200 flex items-center justify-center flex-shrink-0"
+                    title="Save"
+                  >
+                    {updateItem.isPending ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                  </button>
+                  <button
+                    onClick={() => setEditingId(null)}
+                    className="w-7 h-7 rounded-md bg-gray-100 text-gray-500 hover:bg-gray-200 flex items-center justify-center flex-shrink-0"
+                    title="Cancel"
+                  >
+                    <X size={12} />
+                  </button>
                 </div>
-              </div>
+              ) : (
+                /* Normal row */
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    {item.is_pantry_staple && (
+                      <Star size={12} className="text-amber-400 flex-shrink-0" fill="currentColor" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-medium text-gray-800 truncate">{item.name}</span>
+                        {item.always_stock && (
+                          <span className="text-xs bg-green-50 text-green-600 border border-green-200 rounded px-1 flex-shrink-0">
+                            Kroger skip
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-gray-400">{item.quantity} {item.unit}</div>
+                    </div>
+                  </div>
 
-              <div className="flex items-center gap-1 flex-shrink-0">
-                {/* Adjust qty */}
-                <button
-                  onClick={() => adjustItem.mutate({ id: item.ingredient_id, delta: -1 })}
-                  className="w-6 h-6 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-600 text-sm font-bold flex items-center justify-center"
-                >−</button>
-                <button
-                  onClick={() => adjustItem.mutate({ id: item.ingredient_id, delta: 1 })}
-                  className="w-6 h-6 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-600 text-sm font-bold flex items-center justify-center"
-                >+</button>
-                {/* Toggle staple */}
-                <button
-                  onClick={() => toggleStaple.mutate(item.ingredient_id)}
-                  title={item.is_pantry_staple ? 'Pantry staple' : 'Mark as pantry staple'}
-                  className={clsx(
-                    'w-6 h-6 rounded-md flex items-center justify-center transition-colors',
-                    item.is_pantry_staple ? 'bg-amber-100 text-amber-600' : 'bg-gray-100 text-gray-400'
-                  )}
-                >
-                  <Star size={11} />
-                </button>
-                {/* Toggle always stock (skip Kroger cart) */}
-                <button
-                  onClick={() => toggleAlwaysStock.mutate(item.ingredient_id)}
-                  title={item.always_stock ? 'Always stocked — skips Kroger cart' : 'Mark as always stocked (skip Kroger)'}
-                  className={clsx(
-                    'w-6 h-6 rounded-md flex items-center justify-center transition-colors',
-                    item.always_stock ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400'
-                  )}
-                >
-                  <ShoppingCart size={11} />
-                </button>
-              </div>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    {/* Edit name/unit */}
+                    <button
+                      onClick={() => { setEditingId(item.ingredient_id); setEditForm({ name: item.name, unit: item.unit }) }}
+                      title="Edit name/unit"
+                      className="w-6 h-6 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-400 hover:text-gray-600 flex items-center justify-center"
+                    >
+                      <Pencil size={10} />
+                    </button>
+                    {/* Adjust qty */}
+                    <button
+                      onClick={() => adjustItem.mutate({ id: item.ingredient_id, delta: -1 })}
+                      className="w-6 h-6 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-600 text-sm font-bold flex items-center justify-center"
+                    >−</button>
+                    <button
+                      onClick={() => adjustItem.mutate({ id: item.ingredient_id, delta: 1 })}
+                      className="w-6 h-6 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-600 text-sm font-bold flex items-center justify-center"
+                    >+</button>
+                    {/* Toggle staple */}
+                    <button
+                      onClick={() => toggleStaple.mutate(item.ingredient_id)}
+                      title={item.is_pantry_staple ? 'Pantry staple' : 'Mark as pantry staple'}
+                      className={clsx(
+                        'w-6 h-6 rounded-md flex items-center justify-center transition-colors',
+                        item.is_pantry_staple ? 'bg-amber-100 text-amber-600' : 'bg-gray-100 text-gray-400'
+                      )}
+                    >
+                      <Star size={11} />
+                    </button>
+                    {/* Toggle always stock (skip Kroger cart) */}
+                    <button
+                      onClick={() => toggleAlwaysStock.mutate(item.ingredient_id)}
+                      title={item.always_stock ? 'Always stocked — skips Kroger cart' : 'Mark as always stocked (skip Kroger)'}
+                      className={clsx(
+                        'w-6 h-6 rounded-md flex items-center justify-center transition-colors',
+                        item.always_stock ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400'
+                      )}
+                    >
+                      <ShoppingCart size={11} />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>

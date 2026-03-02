@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { format, addDays, startOfISOWeek } from 'date-fns'
-import { ChevronLeft, ChevronRight, RefreshCw, Plus, Loader2, UtensilsCrossed, Coffee } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, Plus, Loader2, UtensilsCrossed, Coffee, CalendarCheck } from 'lucide-react'
 import { useWeekStore } from '../store/weekStore'
 import { useMealPlan, useGenerateMealPlan } from '../api/meals'
 import { useHealthGoals } from '../api/health'
@@ -44,6 +44,7 @@ export default function Calendar() {
   const [replan, setReplan] = useState<ReplanState>({ open: false })
   const [recipe, setRecipe] = useState<RecipeState>({ open: false })
   const [generating, setGenerating] = useState(false)
+  const [showPlanConfirm, setShowPlanConfirm] = useState(false)
 
   async function markCooked(day: string, slot: string) {
     await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { is_cooked: true })
@@ -53,6 +54,38 @@ export default function Calendar() {
   async function skipSlot(day: string, slot: string) {
     await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { is_skipped: true })
     qc.invalidateQueries({ queryKey: ['meal-plan', weekId] })
+  }
+
+  async function changeServings(day: string, slot: string, servings: number) {
+    await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { servings })
+    qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
+  }
+
+  function handleToggleScheduleFromSlot(day: string, field: 'home_for_lunch' | 'home_for_dinner') {
+    const current = getDaySchedule(day)
+    const wasAway = !current[field]
+    toggleDaySlot(day, field)
+    if (wasAway) {
+      // Switched to home — open replan for this slot
+      const slot = field === 'home_for_lunch' ? 'lunch' : 'dinner'
+      openReplan(day, slot)
+    }
+  }
+
+  function doGeneratePlan() {
+    setGenerating(true)
+    generatePlan.mutate(weekId, {
+      onSuccess: () => {
+        const check = setInterval(() => {
+          if (qc.getQueryData(['mealPlan', weekId])) {
+            setGenerating(false)
+            clearInterval(check)
+          }
+        }, 5_000)
+        setTimeout(() => { setGenerating(false); clearInterval(check) }, 180_000)
+      },
+      onError: () => setGenerating(false),
+    })
   }
 
   async function rateMeal(day: string, slot: string, rating: number) {
@@ -149,23 +182,7 @@ export default function Calendar() {
       <div className="flex items-center gap-2 mb-4 flex-wrap">
         {!plan && !isLoading && !generating && (
           <button
-            onClick={() => {
-              setGenerating(true)
-              generatePlan.mutate(weekId, {
-                onSuccess: () => {
-                  // Polling is handled in the hook; clear banner once plan loads
-                  const check = setInterval(() => {
-                    if (qc.getQueryData(['mealPlan', weekId])) {
-                      setGenerating(false)
-                      clearInterval(check)
-                    }
-                  }, 5_000)
-                  // Auto-clear banner after 3 min regardless
-                  setTimeout(() => { setGenerating(false); clearInterval(check) }, 180_000)
-                },
-                onError: () => setGenerating(false),
-              })
-            }}
+            onClick={() => setShowPlanConfirm(true)}
             disabled={generating}
             className="btn-primary text-sm flex items-center gap-2"
           >
@@ -264,11 +281,14 @@ export default function Calendar() {
                     slot={slot}
                     meal={plan.days?.[day]?.[slot]}
                     weekId={weekId}
+                    daySched={getDaySchedule(day)}
                     onReplan={openReplan}
                     onViewRecipe={openRecipe}
                     onMarkCooked={markCooked}
                     onSkip={skipSlot}
                     onRate={rateMeal}
+                    onChangeServings={changeServings}
+                    onToggleSchedule={handleToggleScheduleFromSlot}
                   />
                 ))}
               </div>
@@ -341,11 +361,14 @@ export default function Calendar() {
                             slot={slot}
                             meal={plan.days?.[day]?.[slot]}
                             weekId={weekId}
+                            daySched={getDaySchedule(day)}
                             onReplan={openReplan}
                             onViewRecipe={openRecipe}
                             onMarkCooked={markCooked}
                             onSkip={skipSlot}
                             onRate={rateMeal}
+                            onChangeServings={changeServings}
+                            onToggleSchedule={handleToggleScheduleFromSlot}
                           />
                         </div>
                       </div>
@@ -362,6 +385,72 @@ export default function Calendar() {
             })}
           </div>
         </>
+      )}
+
+      {/* Pre-plan schedule confirmation modal */}
+      {showPlanConfirm && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setShowPlanConfirm(false)} />
+          <div className="relative bg-white w-full sm:w-[440px] rounded-t-2xl sm:rounded-2xl p-6 shadow-xl">
+            <div className="flex items-center gap-2 mb-1">
+              <CalendarCheck size={18} className="text-remy-600" />
+              <h2 className="font-semibold text-gray-900">Confirm Weekly Schedule</h2>
+            </div>
+            <p className="text-sm text-gray-500 mb-4">
+              Toggle which meals you'll be home for. The AI will only plan meals you're home for.
+            </p>
+            <div className="space-y-1">
+              <div className="grid grid-cols-3 gap-2 mb-2 px-1">
+                <span className="text-xs text-gray-400 font-medium">Day</span>
+                <span className="text-xs text-gray-400 font-medium text-center">Lunch</span>
+                <span className="text-xs text-gray-400 font-medium text-center">Dinner</span>
+              </div>
+              {DAYS.map((day, i) => {
+                const ds = getDaySchedule(day)
+                return (
+                  <div key={day} className="grid grid-cols-3 gap-2 items-center py-1">
+                    <span className={`text-sm font-medium ${day === todayName ? 'text-remy-700' : 'text-gray-700'}`}>
+                      {format(dayDates[i], 'EEE MMM d')}
+                    </span>
+                    <div className="flex justify-center">
+                      <button
+                        onClick={() => toggleDaySlot(day, 'home_for_lunch')}
+                        title={ds.home_for_lunch ? 'Home for lunch' : 'Away for lunch'}
+                        className={clsx(
+                          'w-9 h-9 rounded-lg flex items-center justify-center transition-colors',
+                          ds.home_for_lunch ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-300'
+                        )}
+                      >
+                        <Coffee size={15} />
+                      </button>
+                    </div>
+                    <div className="flex justify-center">
+                      <button
+                        onClick={() => toggleDaySlot(day, 'home_for_dinner')}
+                        title={ds.home_for_dinner ? 'Home for dinner' : 'Away for dinner'}
+                        className={clsx(
+                          'w-9 h-9 rounded-lg flex items-center justify-center transition-colors',
+                          ds.home_for_dinner ? 'bg-remy-100 text-remy-600' : 'bg-gray-100 text-gray-300'
+                        )}
+                      >
+                        <UtensilsCrossed size={15} />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="flex gap-3 mt-5">
+              <button onClick={() => setShowPlanConfirm(false)} className="btn-secondary flex-1">Cancel</button>
+              <button
+                onClick={() => { setShowPlanConfirm(false); doGeneratePlan() }}
+                className="btn-primary flex-1 flex items-center justify-center gap-2"
+              >
+                <Plus size={14} /> Generate Plan
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Replan modal */}
