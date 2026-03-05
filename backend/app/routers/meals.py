@@ -28,6 +28,7 @@ class MealCreate(BaseModel):
     fat_g: Optional[float] = None
     servings: int = 2
     ingredients: list[dict] = []
+    dish_ids: list[str] = []    # Component dishes (optional — meal can reference dishes)
     recipe_steps: list[str] = []
     recipe_tips: Optional[str] = None
     notes: Optional[str] = None

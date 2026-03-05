@@ -29,17 +29,24 @@ export function useGenerateMealPlan() {
       return res.data as { status: string; week_id: string }
     },
     onSuccess: (_, weekId) => {
-      // Poll every 15s for up to 3 minutes, stop once plan data appears
+      // Poll every 15s for up to 3 minutes, stop once plan data appears.
+      // validateStatus accepts 404 so the error interceptor never fires for
+      // expected "plan not ready" 404s during generation.
       let attempts = 0
       const maxAttempts = 12
       const interval = setInterval(async () => {
         attempts++
         try {
-          await apiClient.get(`/meals/plan/${weekId}`)
-          qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
-          clearInterval(interval)
+          const res = await apiClient.get(`/meals/plan/${weekId}`, {
+            validateStatus: (s) => s === 200 || s === 404,
+          })
+          if (res.status === 200) {
+            qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
+            clearInterval(interval)
+          }
+          // 404 = still generating, keep polling
         } catch {
-          // 404 means plan not ready yet — keep polling
+          // Genuine network/5xx — keep trying until maxAttempts
           if (attempts >= maxAttempts) clearInterval(interval)
         }
       }, 15_000)

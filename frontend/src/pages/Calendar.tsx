@@ -64,7 +64,17 @@ export default function Calendar() {
   }
 
   async function changeServings(day: string, slot: string, servings: number) {
-    await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, { servings })
+    const meal = plan?.days?.[day]?.[slot]
+    const originalServings = (meal?.servings as number) || 2
+    const patch: Record<string, unknown> = { servings }
+    // Scale nutrition proportionally so daily totals stay accurate
+    if (meal?.calories && originalServings > 0) {
+      patch.calories = Math.round((meal.calories as number) / originalServings * servings)
+    }
+    if (meal?.protein_g && originalServings > 0) {
+      patch.protein_g = Math.round((meal.protein_g as number) / originalServings * servings * 10) / 10
+    }
+    await apiClient.patch(`/meals/plan/${weekId}/${day}/${slot}`, patch)
     qc.invalidateQueries({ queryKey: ['mealPlan', weekId] })
   }
 

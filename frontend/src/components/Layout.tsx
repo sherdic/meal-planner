@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useAuthenticator } from '@aws-amplify/ui-react'
 import {
   CalendarDays, Heart, Coffee, Package, UtensilsCrossed,
-  Star, Settings, LogOut, ShoppingBag, AlertTriangle, X
+  Star, Settings, LogOut, ShoppingBag, AlertTriangle, X, ChefHat, ShoppingCart
 } from 'lucide-react'
 import clsx from 'clsx'
 
@@ -11,7 +11,9 @@ const NAV_ITEMS = [
   { to: '/calendar', label: 'Calendar', icon: CalendarDays },
   { to: '/health', label: 'Health', icon: Heart },
   { to: '/meals', label: 'Meals', icon: UtensilsCrossed },
+  { to: '/dishes', label: 'Dishes', icon: ChefHat },
   { to: '/breakfasts', label: 'Breakfasts', icon: Coffee },
+  { to: '/kroger', label: 'Kroger', icon: ShoppingCart },
   { to: '/hellofresh', label: 'HelloFresh', icon: ShoppingBag },
   { to: '/inventory', label: 'Inventory', icon: Package },
   { to: '/ratings', label: 'Ratings', icon: Star },

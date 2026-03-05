@@ -18,9 +18,18 @@ interface Meal {
   fat_g?: number
   servings: number
   ingredients: { name: string; amount?: number; unit?: string }[]
+  dish_ids?: string[]
   recipe_steps: string[]
   recipe_tips?: string
   notes?: string
+}
+
+interface DishSummary {
+  dish_id: string
+  name: string
+  cuisine?: string
+  calories_per_serving?: number
+  protein_g?: number
 }
 
 const EMPTY_MEAL: Omit<Meal, 'meal_id'> = {
@@ -35,6 +44,7 @@ const EMPTY_MEAL: Omit<Meal, 'meal_id'> = {
   fat_g: undefined,
   servings: 2,
   ingredients: [],
+  dish_ids: [],
   recipe_steps: [],
   recipe_tips: '',
   notes: '',
@@ -54,6 +64,17 @@ function useMealsList() {
       const res = await apiClient.get('/meals/')
       return res.data.meals as Meal[]
     },
+  })
+}
+
+function useDishList() {
+  return useQuery({
+    queryKey: ['dishes-for-meals'],
+    queryFn: async () => {
+      const res = await apiClient.get('/dishes/')
+      return res.data.dishes as DishSummary[]
+    },
+    staleTime: 60_000,
   })
 }
 
@@ -127,6 +148,7 @@ function MealFormModal({
   const [form, setForm] = useState<Omit<Meal, 'meal_id'>>(initial)
   const [ingredientInput, setIngredientInput] = useState('')
   const [stepInput, setStepInput] = useState('')
+  const { data: allDishes = [] } = useDishList()
 
   function set<K extends keyof typeof form>(key: K, val: (typeof form)[K]) {
     setForm(f => ({ ...f, [key]: val }))
@@ -272,6 +294,39 @@ function MealFormModal({
             )}
           </div>
 
+          {/* Dishes */}
+          {allDishes.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-2">Component Dishes (optional)</label>
+              <p className="text-xs text-gray-400 mb-2">Select dishes that make up this meal (e.g. rice + sauce + protein).</p>
+              <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                {allDishes.map(dish => {
+                  const selected = (form.dish_ids || []).includes(dish.dish_id)
+                  return (
+                    <label key={dish.dish_id} className="flex items-center gap-2 cursor-pointer py-1 px-2 rounded-lg hover:bg-gray-50">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => {
+                          const current = form.dish_ids || []
+                          set('dish_ids', selected
+                            ? current.filter(id => id !== dish.dish_id)
+                            : [...current, dish.dish_id]
+                          )
+                        }}
+                      />
+                      <span className="text-sm text-gray-800">{dish.name}</span>
+                      {dish.cuisine && <span className="text-xs text-gray-400">{dish.cuisine}</span>}
+                      {dish.calories_per_serving && (
+                        <span className="text-xs text-gray-400 ml-auto">{dish.calories_per_serving} cal</span>
+                      )}
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Steps */}
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-2">Recipe Steps</label>
@@ -337,11 +392,13 @@ function MealCard({
   onEdit,
   onDelete,
   invNames,
+  allDishes,
 }: {
   meal: Meal
   onEdit: () => void
   onDelete: () => void
   invNames: string[]
+  allDishes: DishSummary[]
 }) {
   const cuisineColor: Record<string, string> = {
     Italian: 'bg-red-50 text-red-700',
@@ -426,6 +483,17 @@ function MealCard({
           )}
         </div>
       )}
+      {(meal.dish_ids?.length ?? 0) > 0 && (
+        <div className="flex items-center gap-1 flex-wrap">
+          <ChefHat size={11} className="text-remy-400" />
+          {(meal.dish_ids || []).map(id => {
+            const dish = allDishes.find(d => d.dish_id === id)
+            return dish ? (
+              <span key={id} className="text-xs bg-remy-50 text-remy-700 rounded px-1.5 py-0.5">{dish.name}</span>
+            ) : null
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -435,6 +503,7 @@ function MealCard({
 export default function Meals() {
   const { data: meals, isLoading } = useMealsList()
   const { data: invNames = [] } = useInventoryNames()
+  const { data: allDishes = [] } = useDishList()
   const createMeal = useCreateMeal()
   const updateMeal = useUpdateMeal()
   const deleteMeal = useDeleteMeal()
@@ -564,6 +633,7 @@ export default function Meals() {
               key={meal.meal_id}
               meal={meal}
               invNames={invNames}
+              allDishes={allDishes}
               onEdit={() => openEdit(meal)}
               onDelete={() => setDeleteConfirm(meal.meal_id)}
             />

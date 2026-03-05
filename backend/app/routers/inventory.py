@@ -32,6 +32,10 @@ class InventoryItemCreate(BaseModel):
     protein_g: Optional[float] = None
     carbs_g: Optional[float] = None
     fat_g: Optional[float] = None
+    # Preferred purchase info
+    preferred_brand: Optional[str] = None    # e.g. "Kroger Simple Truth"
+    preferred_size: Optional[str] = None     # e.g. "32 oz", "2 lbs"
+    preferred_kroger_upc: Optional[str] = None  # UPC for direct cart add
 
 
 class InventoryAdjust(BaseModel):

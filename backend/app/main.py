@@ -27,6 +27,8 @@ from app.routers import (
     auth,
     profile,
     hellofresh,
+    dishes,
+    kroger,
 )
 
 # ── Logging ────────────────────────────────────────────────────────────────
@@ -110,6 +112,8 @@ app.include_router(reminders.router, prefix="/api/reminders", tags=["reminders"]
 app.include_router(replan.router, prefix="/api/replan", tags=["replan"])
 app.include_router(profile.router, prefix="/api/profile", tags=["profile"])
 app.include_router(hellofresh.router, prefix="/api/hellofresh", tags=["hellofresh"])
+app.include_router(dishes.router, prefix="/api/dishes", tags=["dishes"])
+app.include_router(kroger.router, prefix="/api/kroger", tags=["kroger"])
 
 
 # ── Lambda Handler ─────────────────────────────────────────────────────────

@@ -19,6 +19,9 @@ type InventoryItem = {
   protein_g?: number
   carbs_g?: number
   fat_g?: number
+  preferred_brand?: string
+  preferred_size?: string
+  preferred_kroger_upc?: string
 }
 
 export default function Inventory() {
@@ -36,10 +39,11 @@ export default function Inventory() {
   const [form, setForm] = useState({
     name: '', quantity: '', unit: '', is_pantry_staple: false,
     serving_size: '', calories_per_serving: '', protein_g: '', carbs_g: '', fat_g: '',
+    preferred_brand: '', preferred_size: '',
   })
   const [pantryOnly, setPantryOnly] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [editForm, setEditForm] = useState({ name: '', unit: '' })
+  const [editForm, setEditForm] = useState({ name: '', unit: '', preferred_brand: '', preferred_size: '' })
 
   // Receipt upload state
   const [receiptParsing, setReceiptParsing] = useState(false)
@@ -99,8 +103,10 @@ export default function Inventory() {
       carbs_g: form.carbs_g ? parseFloat(form.carbs_g) : undefined,
       fat_g: form.fat_g ? parseFloat(form.fat_g) : undefined,
       serving_size: form.serving_size || undefined,
+      preferred_brand: form.preferred_brand || undefined,
+      preferred_size: form.preferred_size || undefined,
     })
-    setForm({ name: '', quantity: '', unit: '', is_pantry_staple: false, serving_size: '', calories_per_serving: '', protein_g: '', carbs_g: '', fat_g: '' })
+    setForm({ name: '', quantity: '', unit: '', is_pantry_staple: false, serving_size: '', calories_per_serving: '', protein_g: '', carbs_g: '', fat_g: '', preferred_brand: '', preferred_size: '' })
     setShowForm(false)
   }
 
@@ -164,45 +170,63 @@ export default function Inventory() {
               className="py-2.5 px-3 bg-white rounded-lg border border-gray-200">
               {editingId === item.ingredient_id ? (
                 /* Inline edit form */
-                <div className="flex items-center gap-2">
-                  <input
-                    className="input flex-1 text-sm py-1 px-2 h-8"
-                    value={editForm.name}
-                    onChange={(e) => setEditForm(f => ({ ...f, name: e.target.value }))}
-                    placeholder="Name"
-                    autoFocus
-                  />
-                  <input
-                    className="input w-20 text-sm py-1 px-2 h-8"
-                    value={editForm.unit}
-                    onChange={(e) => setEditForm(f => ({ ...f, unit: e.target.value }))}
-                    placeholder="Unit"
-                  />
-                  <button
-                    onClick={async () => {
-                      await updateItem.mutateAsync({
-                        id: item.ingredient_id,
-                        data: {
-                          ...item,
-                          name: editForm.name.trim() || item.name,
-                          unit: editForm.unit.trim() || item.unit,
-                        },
-                      })
-                      setEditingId(null)
-                    }}
-                    disabled={updateItem.isPending}
-                    className="w-7 h-7 rounded-md bg-green-100 text-green-600 hover:bg-green-200 flex items-center justify-center flex-shrink-0"
-                    title="Save"
-                  >
-                    {updateItem.isPending ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
-                  </button>
-                  <button
-                    onClick={() => setEditingId(null)}
-                    className="w-7 h-7 rounded-md bg-gray-100 text-gray-500 hover:bg-gray-200 flex items-center justify-center flex-shrink-0"
-                    title="Cancel"
-                  >
-                    <X size={12} />
-                  </button>
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="input flex-1 text-sm py-1 px-2 h-8"
+                      value={editForm.name}
+                      onChange={(e) => setEditForm(f => ({ ...f, name: e.target.value }))}
+                      placeholder="Name"
+                      autoFocus
+                    />
+                    <input
+                      className="input w-20 text-sm py-1 px-2 h-8"
+                      value={editForm.unit}
+                      onChange={(e) => setEditForm(f => ({ ...f, unit: e.target.value }))}
+                      placeholder="Unit"
+                    />
+                    <button
+                      onClick={async () => {
+                        await updateItem.mutateAsync({
+                          id: item.ingredient_id,
+                          data: {
+                            ...item,
+                            name: editForm.name.trim() || item.name,
+                            unit: editForm.unit.trim() || item.unit,
+                            preferred_brand: editForm.preferred_brand || undefined,
+                            preferred_size: editForm.preferred_size || undefined,
+                          },
+                        })
+                        setEditingId(null)
+                      }}
+                      disabled={updateItem.isPending}
+                      className="w-7 h-7 rounded-md bg-green-100 text-green-600 hover:bg-green-200 flex items-center justify-center flex-shrink-0"
+                      title="Save"
+                    >
+                      {updateItem.isPending ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                    </button>
+                    <button
+                      onClick={() => setEditingId(null)}
+                      className="w-7 h-7 rounded-md bg-gray-100 text-gray-500 hover:bg-gray-200 flex items-center justify-center flex-shrink-0"
+                      title="Cancel"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      className="input flex-1 text-xs py-1 px-2 h-7"
+                      value={editForm.preferred_brand}
+                      onChange={(e) => setEditForm(f => ({ ...f, preferred_brand: e.target.value }))}
+                      placeholder="Preferred brand (optional)"
+                    />
+                    <input
+                      className="input w-28 text-xs py-1 px-2 h-7"
+                      value={editForm.preferred_size}
+                      onChange={(e) => setEditForm(f => ({ ...f, preferred_size: e.target.value }))}
+                      placeholder="Size (e.g. 32 oz)"
+                    />
+                  </div>
                 </div>
               ) : (
                 /* Normal row */
@@ -225,6 +249,9 @@ export default function Inventory() {
                         {item.calories_per_serving && (
                           <span className="ml-2 text-gray-300">· {item.calories_per_serving} cal/{item.serving_size || 'serving'}</span>
                         )}
+                        {item.preferred_brand && (
+                          <span className="ml-2 text-gray-300">· {item.preferred_brand}{item.preferred_size ? ` ${item.preferred_size}` : ''}</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -232,7 +259,7 @@ export default function Inventory() {
                   <div className="flex items-center gap-1 flex-shrink-0">
                     {/* Edit name/unit */}
                     <button
-                      onClick={() => { setEditingId(item.ingredient_id); setEditForm({ name: item.name, unit: item.unit }) }}
+                      onClick={() => { setEditingId(item.ingredient_id); setEditForm({ name: item.name, unit: item.unit, preferred_brand: item.preferred_brand || '', preferred_size: item.preferred_size || '' }) }}
                       title="Edit name/unit"
                       className="w-6 h-6 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-400 hover:text-gray-600 flex items-center justify-center"
                     >
@@ -354,6 +381,19 @@ export default function Inventory() {
                   onChange={(e) => setForm(f => ({ ...f, is_pantry_staple: e.target.checked }))} />
                 <span className="text-sm">Pantry staple (always stocked)</span>
               </label>
+
+              {/* Preferred purchase info */}
+              <div className="pt-2 border-t border-gray-100">
+                <p className="text-xs font-medium text-gray-500 mb-2">Preferred purchase (optional)</p>
+                <div className="flex gap-2">
+                  <input className="input flex-1 text-sm" placeholder="Brand (e.g. Kroger Simple Truth)"
+                    value={form.preferred_brand}
+                    onChange={(e) => setForm(f => ({ ...f, preferred_brand: e.target.value }))} />
+                  <input className="input w-28 text-sm" placeholder="Size (e.g. 32 oz)"
+                    value={form.preferred_size}
+                    onChange={(e) => setForm(f => ({ ...f, preferred_size: e.target.value }))} />
+                </div>
+              </div>
 
               {/* Nutrition fields */}
               <div className="pt-2 border-t border-gray-100">

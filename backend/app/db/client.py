@@ -444,6 +444,25 @@ class DynamoDBClient:
     async def delete_hf_box(self, delivery_date: str):
         self._delete(f"HFBOX#{delivery_date}", f"USER#{USER_ID}")
 
+    # ── Dishes ─────────────────────────────────────────────────────────────
+    # PK=DISH#{uuid}  SK=META
+
+    async def get_dish(self, dish_id: str) -> Optional[dict]:
+        return self._get(f"DISH#{dish_id}", "META")
+
+    async def save_dish(self, dish_id: str, data: dict):
+        self._put(f"DISH#{dish_id}", "META", data)
+
+    async def delete_dish(self, dish_id: str):
+        self._delete(f"DISH#{dish_id}", "META")
+
+    async def list_dishes(self, cuisine: Optional[str] = None) -> list[dict]:
+        filter_expr = Attr("PK").begins_with("DISH#") & Attr("SK").eq("META")
+        if cuisine:
+            filter_expr = filter_expr & Attr("cuisine").eq(cuisine)
+        resp = self._table.scan(FilterExpression=filter_expr)
+        return [_deserialize(i) for i in resp.get("Items", [])]
+
     # ── Replan Status ──────────────────────────────────────────────────────
 
     async def get_replan_status(self, week_id: str) -> Optional[dict]:

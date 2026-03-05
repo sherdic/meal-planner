@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Phase 5 COMPLETE (2026-03-01). 11/13 Asana tasks done. Full feature set deployed: calendar overrides, receipt vision, Slack DMs + conversation, reminder management, weekly nutrition summary, mark cooked/skip/rate from calendar. Only Garmin weight sync remains (needs credentials in Settings).
+**Current status:** Session 5 COMPLETE (2026-03-05). All Asana tasks done. Full feature set deployed: calendar overrides, receipt vision, Slack DMs + conversation, reminder management, weekly nutrition summary, mark cooked/skip/rate from calendar, dishes, Kroger cart integration, preferred brand/size, servings scaling. Garmin sync fixed. Garmin weight sync needs credentials entered in Settings → Garmin Connect.
 
 ---
 
@@ -1011,3 +1011,69 @@ Empty meal slots now show a `+` button. Clicking opens `PickMealModal` which:
 - Lambda patched via `C:/tmp/patch_lambda.py`
 - Frontend: `npm run build` → S3 sync → CloudFront invalidation `E1O4DGLSFOW17V`
 - Asana tasks marked complete: 1213476413847566, 1213476413847568, 1213476413847544, 1213476413847546, 1213476413847576
+
+---
+
+## Session 5 (2026-03-05) — Bugs + Feature Batch
+
+### Bugs Fixed
+
+**1213495121950368 — Lambda polling 404 toasts**
+- Root cause: `apiClient.get()` during plan generation polling fired the error interceptor on expected 404 responses, showing "Not Found" toasts every 15s for up to 3 minutes.
+- Fix: Used `validateStatus: (s) => s === 200 || s === 404` in `meals.ts` polling loop so 404 is treated as a non-error (plan not ready yet).
+- **Files changed:** `frontend/src/api/meals.ts`
+
+**1213485918237636 — Garmin sync not working**
+- CloudWatch logs: `Client.dump() missing 1 required positional argument: 'dir_path'` — breaking change in garth library.
+- Fix: Updated `garmin.py` to dump/load garth session via `/tmp/garmin_session` directory; reads file contents back as JSON dict for Secrets Manager storage. Added `SESSION_DIR`, `_write_session_files()`, `_read_session_files()` helpers.
+- **Files changed:** `backend/app/services/garmin.py`
+- Garmin sync Lambda (`remy-garmin-sync`) separately patched via `C:/tmp/patch_garmin_sync.py`
+
+---
+
+### Features Implemented
+
+**1213476413847570 — Scale servings + nutrition on homemade recipes**
+- `changeServings()` in `Calendar.tsx` now proportionally scales `calories` and `protein_g` when serving count changes.
+- Formula: `newValue = (currentValue / originalServings) * newServings`
+- **Files changed:** `frontend/src/pages/Calendar.tsx`
+
+**1213476413847538 — Preferred brand/size per inventory item**
+- Added `preferred_brand`, `preferred_size`, `preferred_kroger_upc` fields to `InventoryItemCreate` backend model.
+- Frontend inventory page: Add form shows "Preferred purchase" section; inline edit form includes brand/size inputs; item rows display brand/size when set.
+- **Files changed:** `backend/app/routers/inventory.py`, `frontend/src/pages/Inventory.tsx`
+
+**1213476413847540 + 1213476413847548 — Build dishes from ingredients + nutritional info**
+- New `dishes.py` router: CRUD for reusable recipe components (e.g. "Brown Rice", "Grilled Chicken").
+- Nutrition auto-calculated from inventory: fuzzy-matches ingredient names to inventory items, sums `calories_per_serving × quantity` for all matched ingredients.
+- DynamoDB pattern: `PK=DISH#{uuid}`, `SK=META`
+- New Dishes page with search, cuisine filter, expandable cards, inline ingredient/instruction editors, nutrition display.
+- New `/recalculate-nutrition` endpoint to refresh calculated values after inventory changes.
+- **Files changed:** `backend/app/routers/dishes.py` (new), `backend/app/db/client.py`, `backend/app/main.py`, `frontend/src/api/dishes.ts` (new), `frontend/src/pages/Dishes.tsx` (new), `frontend/src/App.tsx`, `frontend/src/components/Layout.tsx`
+
+**1213476413847542 — Build meals from dishes**
+- Added `dish_ids: list[str] = []` to `MealCreate` backend model.
+- Meals page form now includes a dish picker (checkboxes) showing all available dishes; selected dishes are saved as `dish_ids` on the meal.
+- `MealCard` shows referenced dish names as colored tags below the meal info.
+- **Files changed:** `backend/app/routers/meals.py`, `frontend/src/pages/Meals.tsx`
+
+**1213476413847530 + 1213476413847532 + 1213476413847534 + 1213476413847572 — Kroger cart**
+- New `kroger.py` router with endpoints:
+  - `GET /kroger/status` — check if Kroger is connected (refresh token present)
+  - `GET /kroger/cart/items` — view items Remy has added (DynamoDB log, last 14 days)
+  - `DELETE /kroger/cart/items` — clear the log
+  - `POST /kroger/cart/add` — search Kroger for ingredients (uses `preferred_kroger_upc` from inventory if available) and add to cart; logs each item to DynamoDB
+  - `POST /kroger/cart/add-from-plan` — collects all uncooked meal ingredients for a week, skips pantry staples + always_stock inventory items, delegates to `/cart/add`
+  - `GET /kroger/products/search` — search Kroger product catalog
+- DynamoDB pattern: `PK=KROGER_CART#{date}`, `SK=ITEM#{uuid}`
+- Note: Kroger API does not support cart-read with `cart.basic:write` scope; only Remy-added items are visible via the log.
+- New Kroger page: connection status banner, "Add This Week's Shopping List" button, product search, cart log grouped by date.
+- **Files changed:** `backend/app/routers/kroger.py` (new), `backend/app/main.py`, `frontend/src/pages/Kroger.tsx` (new), `frontend/src/App.tsx`, `frontend/src/components/Layout.tsx`
+
+---
+
+#### Deployment (2026-03-05 session 5)
+- Lambda (`remy-main`) patched via `C:/tmp/patch_lambda.py` — includes `meals.py`, `dishes.py`, `kroger.py`, `garmin.py`, `db/client.py`, `main.py`
+- Garmin Lambda (`remy-garmin-sync`) patched via `C:/tmp/patch_garmin_sync.py` — includes updated `garmin.py`
+- Frontend: `npm run build` → S3 sync → CloudFront invalidation `E1O4DGLSFOW17V`
+- Asana tasks marked complete: 1213495121950368, 1213485918237636, 1213476413847570, 1213476413847538, 1213476413847540, 1213476413847548, 1213476413847542, 1213476413847530, 1213476413847532, 1213476413847572

@@ -13,25 +13,53 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 
+SESSION_DIR = "/tmp/garmin_session"
+
+
+def _write_session_files(session_files: dict):
+    """Write session file dict back to /tmp for garth to load."""
+    import json as _json, os
+    os.makedirs(SESSION_DIR, exist_ok=True)
+    for fname, content in session_files.items():
+        with open(os.path.join(SESSION_DIR, fname), "w") as f:
+            f.write(content if isinstance(content, str) else _json.dumps(content))
+
+
+def _read_session_files() -> dict:
+    """Read garth session files from /tmp into a serialisable dict."""
+    import os
+    session_files = {}
+    if os.path.isdir(SESSION_DIR):
+        for fname in os.listdir(SESSION_DIR):
+            fpath = os.path.join(SESSION_DIR, fname)
+            with open(fpath) as f:
+                session_files[fname] = f.read()
+    return session_files
+
+
 def _get_garmin_client():
     """Authenticate with Garmin Connect and return a client.
 
     garminconnect >= 0.2.x uses garth under the hood.
-    Session data is stored as JSON via client.garth.dump() / client.login(tokenstore=dict).
+    garth.Client.dump(dir_path) / garth.Client.load(dir_path) require a
+    filesystem directory — /tmp is the only writable path in Lambda.
+    Session files are persisted as a JSON dict in Secrets Manager so they
+    survive across Lambda invocations without re-authenticating every call.
     """
-    import json as _json
+    import json as _json, os
     from garminconnect import Garmin, GarminConnectAuthenticationError
     settings = get_settings()
     creds = settings.garmin_credentials
 
     client = Garmin(creds.get("email"), creds.get("password"))
 
-    # Try cached session (stored as JSON dict string)
+    # Try cached session (stored as {filename: content} JSON in Secrets Manager)
     session_data_str = settings.garmin_session_token
     if session_data_str:
         try:
-            session_data = _json.loads(session_data_str)
-            client.login(tokenstore=session_data)
+            session_files = _json.loads(session_data_str)
+            _write_session_files(session_files)
+            client.login(tokenstore=SESSION_DIR)
             logger.info("Garmin authenticated via cached session")
             return client
         except Exception as e:
@@ -40,10 +68,11 @@ def _get_garmin_client():
     # Fall back to email/password
     try:
         client.login()
-        # Cache new session data (garminconnect 0.2.x garth API)
+        # Cache new session — garth.dump() writes token files to a directory
         try:
-            session_data = client.garth.dump()
-            _save_session_token(_json.dumps(session_data))
+            os.makedirs(SESSION_DIR, exist_ok=True)
+            client.garth.dump(SESSION_DIR)
+            _save_session_token(_json.dumps(_read_session_files()))
         except Exception as e:
             logger.warning(f"Could not cache Garmin session: {e}")
         return client
@@ -118,7 +147,7 @@ async def sync_daily_activity(sync_date: date = None) -> dict:
 
 async def complete_garmin_mfa(mfa_code: str):
     """Complete Garmin MFA challenge (garminconnect 0.2.x)."""
-    import json as _json
+    import json as _json, os
     from garminconnect import Garmin
     settings = get_settings()
     creds = settings.garmin_credentials
@@ -127,7 +156,9 @@ async def complete_garmin_mfa(mfa_code: str):
     client.login()  # Reaches MFA challenge
     client.login(mfa_token=mfa_code)  # Completes MFA
     try:
-        _save_session_token(_json.dumps(client.garth.dump()))
+        os.makedirs(SESSION_DIR, exist_ok=True)
+        client.garth.dump(SESSION_DIR)
+        _save_session_token(_json.dumps(_read_session_files()))
     except Exception as e:
         logger.warning(f"Could not cache Garmin session after MFA: {e}")
     logger.info("Garmin MFA completed successfully")
