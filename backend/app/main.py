@@ -130,6 +130,18 @@ def handler(event, context):
     """
     import asyncio
 
+    # Python 3.12+: asyncio.get_event_loop() no longer auto-creates a loop.
+    # After asyncio.run() (used in background jobs) the loop is closed, so
+    # subsequent invocations on the same warm container have no valid loop.
+    # Mangum calls asyncio.get_event_loop() internally → RuntimeError → 500.
+    # Ensure a fresh, running event loop exists on every invocation.
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_closed():
+            raise RuntimeError("closed")
+    except RuntimeError:
+        asyncio.set_event_loop(asyncio.new_event_loop())
+
     # Background job: generate meal plan
     if event.get("background_action") == "generate_meal_plan":
         from app.services.planner import generate_meal_plan

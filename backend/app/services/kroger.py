@@ -129,15 +129,15 @@ async def search_product(query: str, store_id: str = None) -> Optional[dict]:
     token = _get_app_token()
     store_id = store_id or settings.kroger_store_id
 
+    params: dict = {"filter.term": query, "filter.limit": 5}
+    if store_id:
+        params["filter.locationId"] = store_id
+
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             f"{KROGER_BASE_URL}/products",
             headers={"Authorization": f"Bearer {token}"},
-            params={
-                "filter.term": query,
-                "filter.locationId": store_id,
-                "filter.limit": 5,
-            },
+            params=params,
         )
         resp.raise_for_status()
         data = resp.json()
