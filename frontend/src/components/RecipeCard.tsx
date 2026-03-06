@@ -87,13 +87,13 @@ export default function RecipeCard({ weekId, day, slot, onClose }: RecipeCardPro
   const sourceBadgeClass = SOURCE_COLORS[source] || 'bg-gray-100 text-gray-700'
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label={meal.meal_name || 'Recipe details'}>
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="modal-backdrop" onClick={onClose} />
 
       {/* Modal */}
-      <div className="relative bg-white w-full sm:w-[560px] sm:max-w-[90vw] rounded-t-2xl sm:rounded-2xl
-                      shadow-xl max-h-[90vh] overflow-y-auto">
+      <div className="modal-panel w-full sm:w-[560px] sm:max-w-[90vw]
+                      max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-white border-b border-gray-100 px-5 py-4 flex items-start justify-between z-10">
           <div className="flex-1 pr-4">

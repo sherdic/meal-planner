@@ -1,35 +1,50 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Authenticator } from '@aws-amplify/ui-react'
 import '@aws-amplify/ui-react/styles.css'
 import Layout from './components/Layout'
-import Calendar from './pages/Calendar'
-import HealthGoals from './pages/HealthGoals'
-import Breakfasts from './pages/Breakfasts'
-import Meals from './pages/Meals'
-import Inventory from './pages/Inventory'
-import Preferences from './pages/Preferences'
-import Ratings from './pages/Ratings'
-import Settings from './pages/Settings'
-import HelloFresh from './pages/HelloFresh'
-import Dishes from './pages/Dishes'
-import Kroger from './pages/Kroger'
+import { PageSkeleton, CalendarSkeleton } from './components/Skeleton'
+
+// Lazy-loaded route components for code splitting
+const Calendar = lazy(() => import('./pages/Calendar'))
+const HealthGoals = lazy(() => import('./pages/HealthGoals'))
+const Breakfasts = lazy(() => import('./pages/Breakfasts'))
+const Meals = lazy(() => import('./pages/Meals'))
+const Inventory = lazy(() => import('./pages/Inventory'))
+const Preferences = lazy(() => import('./pages/Preferences'))
+const Ratings = lazy(() => import('./pages/Ratings'))
+const Settings = lazy(() => import('./pages/Settings'))
+const HelloFresh = lazy(() => import('./pages/HelloFresh'))
+const Dishes = lazy(() => import('./pages/Dishes'))
+const Kroger = lazy(() => import('./pages/Kroger'))
+
+function PageWrapper({ children, fallback }: { children: React.ReactNode; fallback?: React.ReactNode }) {
+  return (
+    <Suspense fallback={fallback || <PageSkeleton />}>
+      <div className="page-enter">
+        {children}
+      </div>
+    </Suspense>
+  )
+}
 
 function AuthenticatedApp() {
+  const location = useLocation()
   return (
     <Layout>
-      <Routes>
+      <Routes location={location} key={location.pathname}>
         <Route path="/" element={<Navigate to="/calendar" replace />} />
-        <Route path="/calendar" element={<Calendar />} />
-        <Route path="/health" element={<HealthGoals />} />
-        <Route path="/breakfasts" element={<Breakfasts />} />
-        <Route path="/meals" element={<Meals />} />
-        <Route path="/inventory" element={<Inventory />} />
-        <Route path="/preferences" element={<Preferences />} />
-        <Route path="/ratings" element={<Ratings />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="/hellofresh" element={<HelloFresh />} />
-        <Route path="/dishes" element={<Dishes />} />
-        <Route path="/kroger" element={<Kroger />} />
+        <Route path="/calendar" element={<PageWrapper fallback={<CalendarSkeleton />}><Calendar /></PageWrapper>} />
+        <Route path="/health" element={<PageWrapper><HealthGoals /></PageWrapper>} />
+        <Route path="/breakfasts" element={<PageWrapper><Breakfasts /></PageWrapper>} />
+        <Route path="/meals" element={<PageWrapper><Meals /></PageWrapper>} />
+        <Route path="/inventory" element={<PageWrapper><Inventory /></PageWrapper>} />
+        <Route path="/preferences" element={<PageWrapper><Preferences /></PageWrapper>} />
+        <Route path="/ratings" element={<PageWrapper><Ratings /></PageWrapper>} />
+        <Route path="/settings" element={<PageWrapper><Settings /></PageWrapper>} />
+        <Route path="/hellofresh" element={<PageWrapper><HelloFresh /></PageWrapper>} />
+        <Route path="/dishes" element={<PageWrapper><Dishes /></PageWrapper>} />
+        <Route path="/kroger" element={<PageWrapper><Kroger /></PageWrapper>} />
         <Route path="*" element={<Navigate to="/calendar" replace />} />
       </Routes>
     </Layout>

@@ -3,6 +3,18 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-amplify': ['aws-amplify', '@aws-amplify/ui-react'],
+          'vendor-query': ['@tanstack/react-query'],
+          'vendor-utils': ['date-fns', 'axios', 'zustand', 'clsx', 'lucide-react'],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({

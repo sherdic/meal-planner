@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Session 8 IN PROGRESS (2026-03-06). Applying `claude-developer-platform` Claude Code skill to evaluate and improve the Remy AI meal-planning backend (claude_client.py, planner.py). Branched to `feature/skill-improvements` for iterative improvements. Session 7 completed: Kroger search Add-to-Cart + image + nutrition, Inventory Kroger product images, Garmin weight sync fix, Barcode scan to inventory.
+**Current status:** Session 9 COMPLETE (2026-03-05). Frontend visual & functional improvements: code splitting, skeleton loading, animations, stackable toasts, accessibility, bundle optimization. Branch: `feature/skill-improvements`. Session 8: Backend code quality with claude-developer-platform skill. Session 7: Kroger search + images, Garmin weight sync, barcode scan.
 
 ---
 
@@ -1263,3 +1263,103 @@ Auto-populate current weight in Health Goals from Garmin Connect weigh-in data.
 - [ ] Wait 30s, go to Health Goals → weight history should show yesterday's weight from Garmin
 - [ ] Confirm "Current Weight (lbs)" auto-populated from Garmin weigh-in
 - [ ] NOTE: Requires Garmin scale weigh-in data for yesterday. If no weigh-in, weight_kg stays null (expected).
+
+---
+
+## Session 9: Frontend Visual & Functional Improvements ✅ COMPLETE
+
+**Date:** 2026-03-05
+**Branch:** `feature/skill-improvements`
+
+### What was done
+
+Comprehensive frontend improvements targeting perceived performance, visual polish, accessibility, and bundle optimization.
+
+### Changes Made
+
+#### 1. Route-based Code Splitting (App.tsx)
+- Converted all 11 page imports to `React.lazy()` with `Suspense`
+- Each page now loads as a separate JS chunk (Calendar: 31KB, Meals: 16KB, Inventory: 22KB, etc.)
+- Added `PageWrapper` component with `Suspense` fallback and page-enter animation
+- Routes keyed on `location.pathname` for proper transition animation
+
+#### 2. Skeleton Loading Components (components/Skeleton.tsx)
+- New `Skeleton` base component with shimmer animation
+- `PageSkeleton` — generic page skeleton for most routes
+- `CalendarSkeleton` — specialized calendar-specific skeleton with desktop grid + mobile cards
+- Skeletons have `role="status"` and `sr-only` labels for accessibility
+
+#### 3. Page Transition Animations
+- `page-enter` CSS class with `fade-in-up` animation (0.25s ease-out)
+- Modal backdrop `fade-in` animation (0.15s)
+- Modal panel `slide-up` animation on mobile, `scale-in` on desktop
+- Dropdown menus use `scale-in` with `origin-top-right`
+- Servings/rating popups use `slide-down` animation
+- All animations use Tailwind keyframes in `tailwind.config.js`
+
+#### 4. Stackable Toast Notification System (Layout.tsx)
+- Replaced single error toast with a stackable toast system
+- Supports 3 toast types: `error`, `success`, `info`
+- Max 3 simultaneous toasts, auto-dismiss after 8 seconds
+- Each toast has its own icon, color scheme, and dismiss button
+- Listens for `remy-api-error` (errors) and `remy-success` (success) custom events
+- Toast stack animates with `toast-in` keyframe
+- Accessible with `role="alert"`, `aria-live="polite"`, and `aria-label="Notifications"`
+
+#### 5. Visual Polish
+- **Buttons**: Added `shadow-sm` and `hover:shadow-md` to primary/secondary buttons for depth
+- **Cards**: Added `hover:shadow-md` transition for interactive cards, `card-static` variant for non-interactive
+- **MealSlot**: Empty slots now have hover-reveal for add button, filled slots get subtle hover shadow
+- **Empty states**: Gradient icon containers (e.g., `bg-gradient-to-br from-remy-100 to-remy-50`) instead of plain emoji/icon
+- **Tabular nums**: Nutrition values use `tabular-nums` for aligned columns
+- **NutritionBar**: Smoother animation (0.5s ease-out), `role="progressbar"` with proper aria values
+- **Better modal styling**: Consistent `modal-backdrop` and `modal-panel` CSS classes across all modals
+- **Badge utility classes**: `.badge`, `.badge-green`, `.badge-blue`, etc. for consistent badge styling
+- **Scrollbar hiding**: `.scrollbar-none` utility for mobile nav
+
+#### 6. Accessibility Improvements
+- **ARIA roles**: `role="navigation"`, `role="main"`, `role="dialog"`, `role="menu"`, `role="menuitem"`, `role="article"`, `role="progressbar"`, `role="radiogroup"`, `role="alert"`
+- **aria-labels**: Added to all interactive elements (buttons, links, modals, navigation regions)
+- **aria-current="page"**: On active nav links (desktop and mobile)
+- **aria-expanded**: On menu toggle buttons
+- **aria-modal="true"**: On all dialog modals
+- **sr-only labels**: Loading states have screen-reader text
+- **Focus visible**: Global `:focus-visible` style with remy-500 outline
+- **Icons marked aria-hidden**: Decorative icons use `aria-hidden="true"`
+
+#### 7. Bundle Optimization (vite.config.ts)
+- Added `manualChunks` to split vendor bundles:
+  - `vendor-react`: React + Router (171KB)
+  - `vendor-amplify`: AWS Amplify (493KB)
+  - `vendor-query`: React Query (49KB)
+  - `vendor-utils`: date-fns, lucide, axios, zustand, clsx (80KB)
+- Eliminated Vite chunk size warnings (was 726KB single chunk)
+- App shell (index) reduced to 14KB
+
+### Files Modified
+- `frontend/tailwind.config.js` — Added keyframes + animation utilities
+- `frontend/src/index.css` — Skeleton shimmer, modal classes, badges, focus-visible, scrollbar-none
+- `frontend/src/App.tsx` — React.lazy code splitting + PageWrapper with Suspense
+- `frontend/src/components/Layout.tsx` — Stackable toast system, ARIA roles, improved nav
+- `frontend/src/components/MealSlot.tsx` — Animations, ARIA, hover polish
+- `frontend/src/components/NutritionBar.tsx` — progressbar role, smoother animation
+- `frontend/src/components/RecipeCard.tsx` — modal-backdrop/modal-panel classes, ARIA
+- `frontend/src/components/ReplanModal.tsx` — modal-backdrop/modal-panel classes, ARIA
+- `frontend/src/components/Skeleton.tsx` — **NEW** skeleton loading components
+- `frontend/src/pages/Calendar.tsx` — Empty state polish, modal ARIA, modal classes
+- `frontend/src/pages/Meals.tsx` — Empty state polish, modal ARIA, card hover
+- `frontend/vite.config.ts` — Manual chunk splitting
+
+### Build Results
+- `tsc --noEmit`: 0 errors
+- `vite build`: Clean build, no warnings
+- 33 separate chunks with proper code splitting
+- PWA precache: 33 entries (2.4MB total)
+
+### Learnings & Decisions
+1. **Tailwind keyframes** — Define in `tailwind.config.js` under `theme.extend.keyframes` + `theme.extend.animation`. Reference as `animate-{name}` in classes.
+2. **React.lazy + Routes** — Key routes on `location.pathname` for transitions; wrap lazy components in `<Suspense>` with skeleton fallback.
+3. **Toast vs single error** — Stackable toasts are better UX; cap at 3 to avoid screen clutter; 8s auto-dismiss.
+4. **modal-backdrop / modal-panel** — Shared CSS classes prevent duplicating animation styles across 5+ modals.
+5. **card vs card-static** — Not all cards should have hover effects (e.g., form containers, static content).
+6. **manualChunks** — Split vendor bundles by concern to improve caching. AWS Amplify alone is 493KB; nothing can be done about that.

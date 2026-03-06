@@ -24,13 +24,13 @@ export default function NutritionBar({
     <div className="space-y-1">
       <div className="flex justify-between text-xs font-medium text-gray-600">
         <span>{label}</span>
-        <span className={clsx(over && 'text-orange-600')}>
+        <span className={clsx('tabular-nums', over && 'text-orange-600')}>
           {Math.round(current)}{unit} / {target}{unit}
         </span>
       </div>
-      <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+      <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden" role="progressbar" aria-valuenow={Math.round(current)} aria-valuemax={target} aria-label={`${label}: ${Math.round(current)} of ${target}${unit}`}>
         <div
-          className={clsx('h-2 rounded-full transition-all duration-300', barColor)}
+          className={clsx('h-2 rounded-full transition-all duration-500 ease-out', barColor)}
           style={{ width: `${pct}%` }}
         />
       </div>

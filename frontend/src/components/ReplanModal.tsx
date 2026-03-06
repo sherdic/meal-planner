@@ -56,12 +56,12 @@ export default function ReplanModal({ weekId, day, slot, scope = 'single', onClo
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label={`Replan ${scopeLabel}`}>
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="modal-backdrop" onClick={onClose} />
 
       {/* Modal */}
-      <div className="relative bg-white w-full sm:w-96 rounded-t-2xl sm:rounded-2xl p-6 shadow-xl">
+      <div className="modal-panel w-full sm:w-96 p-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <RotateCcw size={18} className="text-blue-600" />

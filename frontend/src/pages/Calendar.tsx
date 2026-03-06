@@ -231,18 +231,21 @@ export default function Calendar() {
 
       {/* Loading */}
       {isLoading && (
-        <div className="flex items-center justify-center py-16">
+        <div className="flex items-center justify-center py-16" role="status">
           <Loader2 size={24} className="animate-spin text-remy-600" />
+          <span className="sr-only">Loading meal plan...</span>
         </div>
       )}
 
       {/* Empty state */}
       {!isLoading && !plan && (
-        <div className="text-center py-16">
-          <div className="text-4xl mb-3">🍽️</div>
+        <div className="text-center py-16 animate-fade-in">
+          <div className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-remy-100 to-remy-50 flex items-center justify-center">
+            <span className="text-3xl">🍽️</span>
+          </div>
           <h2 className="text-lg font-semibold text-gray-700 mb-2">No meal plan for this week</h2>
-          <p className="text-gray-500 text-sm mb-4">
-            Click "Generate Plan" to create your weekly meal plan with AI.
+          <p className="text-gray-500 text-sm mb-4 max-w-sm mx-auto">
+            Let Remy plan your meals for the week based on your preferences and what's in your pantry.
           </p>
         </div>
       )}
@@ -412,9 +415,9 @@ export default function Calendar() {
 
       {/* Pre-plan schedule confirmation modal */}
       {showPlanConfirm && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setShowPlanConfirm(false)} />
-          <div className="relative bg-white w-full sm:w-[440px] rounded-t-2xl sm:rounded-2xl p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label="Confirm weekly schedule">
+          <div className="modal-backdrop" onClick={() => setShowPlanConfirm(false)} />
+          <div className="modal-panel w-full sm:w-[440px] p-6">
             <div className="flex items-center gap-2 mb-1">
               <CalendarCheck size={18} className="text-remy-600" />
               <h2 className="font-semibold text-gray-900">Confirm Weekly Schedule</h2>
@@ -565,9 +568,9 @@ function PickMealModal({ weekId, day, slot, onClose, onPicked }: PickMealModalPr
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative bg-white w-full sm:w-[480px] rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col max-h-[80vh]">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label="Pick a meal">
+      <div className="modal-backdrop" onClick={onClose} />
+      <div className="modal-panel w-full sm:w-[480px] flex flex-col max-h-[80vh]">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <div>

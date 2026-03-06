@@ -177,8 +177,8 @@ function MealFormModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 overflow-y-auto py-4 px-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl my-auto">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 overflow-y-auto py-4 px-4 animate-fade-in" role="dialog" aria-modal="true" aria-label={form.name ? `Edit ${form.name}` : 'Add new meal'}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl my-auto animate-scale-in">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="text-lg font-semibold text-gray-900">
@@ -415,10 +415,10 @@ function MealCard({
   const cColor = cuisineColor[meal.cuisine || ''] || 'bg-gray-100 text-gray-600'
 
   return (
-    <div className="card group flex flex-col gap-2">
+    <div className="card group flex flex-col gap-2 cursor-default">
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-gray-900 truncate">{meal.name}</h3>
+          <h3 className="font-semibold text-gray-900 truncate leading-tight">{meal.name}</h3>
           <div className="flex items-center gap-2 mt-1 flex-wrap">
             {meal.cuisine && (
               <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${cColor}`}>
@@ -606,15 +606,18 @@ export default function Meals() {
 
       {/* Loading */}
       {isLoading && (
-        <div className="flex items-center justify-center py-16">
+        <div className="flex items-center justify-center py-16" role="status">
           <Loader2 size={24} className="animate-spin text-remy-600" />
+          <span className="sr-only">Loading meals...</span>
         </div>
       )}
 
       {/* Empty state */}
       {!isLoading && (meals || []).length === 0 && (
-        <div className="text-center py-16">
-          <ChefHat size={40} className="mx-auto text-gray-300 mb-3" />
+        <div className="text-center py-16 animate-fade-in">
+          <div className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-blue-100 to-blue-50 flex items-center justify-center">
+            <ChefHat size={36} className="text-blue-400" />
+          </div>
           <h2 className="text-lg font-semibold text-gray-700 mb-2">No meals yet</h2>
           <p className="text-gray-500 text-sm mb-5 max-w-xs mx-auto">
             Add your favourite home-cooked dinners so Remy knows what to plan for you each week.
@@ -661,8 +664,9 @@ export default function Meals() {
 
       {/* Delete confirmation */}
       {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-          <div className="bg-white rounded-2xl shadow-xl p-6 max-w-sm w-full">
+        <div className="fixed inset-0 z-50 flex items-center justify-center px-4" role="dialog" aria-modal="true" aria-label="Confirm deletion">
+          <div className="modal-backdrop" onClick={() => setDeleteConfirm(null)} />
+          <div className="relative bg-white rounded-2xl shadow-xl p-6 max-w-sm w-full animate-scale-in">
             <h3 className="font-semibold text-gray-900 mb-2">Delete this meal?</h3>
             <p className="text-sm text-gray-500 mb-5">
               This meal will be removed from your library. Past meal plan entries won't be affected.
