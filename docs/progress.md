@@ -1120,3 +1120,57 @@ Empty meal slots now show a `+` button. Clicking opens `PickMealModal` which:
 #### Deployment (2026-03-06 session 6)
 - Lambda (`remy-main`) patched via `C:/tmp/patch_lambda.py` — includes `main.py` (event loop fix), `services/kroger.py` (store_id fix)
 - `remy/kroger` secret updated: `store_id` cleared to empty string
+
+### Learnings / Notes
+
+- **Kroger location IDs are 8-digit numeric strings** (e.g. `01100002`). The `filter.locationId` param is optional for product search — omitting it returns generic national pricing. When you want store-specific pricing, call `GET /v1/locations?filter.zipCode=XXXXX` to find the correct ID and store it in `remy/kroger`.
+- **Chrome extension focus conflict on Settings page** — Scrolling the Settings page sometimes opens a Chrome extension popup that steals focus, causing all subsequent `computer` / `javascript_exec` tool calls to fail with "Cannot access a chrome-extension:// URL of different extension". Workaround: create a new tab via `tabs_create_mcp` and navigate there, or navigate the conflicted tab to a non-Settings URL. The Settings page is specifically prone because it has many interactive form elements.
+- **asyncio.run() is destructive on warm containers** — Python 3.12+ `asyncio.run()` both creates AND closes the event loop. This is a Lambda footgun when background jobs run on the same container as HTTP requests. The fix (event loop guard in `handler()`) must be kept in `main.py` permanently.
+- **boto3 Lambda invoke FunctionError** — `resp.get('FunctionError')` returns the string `'none'` (not Python `None`) when there's no error. Use `resp.get('FunctionError') not in (None, 'none')` to check for real errors.
+
+### Manual Testing Still Needed
+
+These items were not fully exercised in browser during Session 6 due to the Settings page Chrome extension conflict:
+
+| Item | Status | What to verify |
+|------|--------|----------------|
+| Settings → Garmin Connect section | Partially tested | ✅ "Credentials saved" state seen in screenshot. Need to scroll down to verify full layout (re-enter button, last sync time display) |
+| Kroger "Add Week to Cart" UI button | API tested only | Click the green button in Kroger page, verify toast shows "Added N items", check Recently Added log populates |
+| Kroger "Add to Cart" with preferred UPC | Not tested | Set `preferred_kroger_upc` on an inventory item, run cart add, verify it skips Kroger search and uses stored UPC |
+| Garmin weight sync | Not tested | Settings → Garmin Connect → verify last sync time shows today's date after Lambda invocation |
+
+---
+
+## Open Asana Tasks (2 remaining)
+
+### 1213476413847534 — FEATURE: Barcode scan to add inventory item
+
+User can point camera at a product barcode and add the ingredient to inventory automatically.
+
+**Implementation plan:**
+- Frontend: Add a "Scan Barcode" button to the Inventory page. Use the browser's `BarcodeDetector` API (Chrome/Android) or a JS library like `quagga2` / `zxing-js` for broader compatibility. On iOS/Safari, fall back to a file input that accepts camera capture.
+- Barcode gives UPC (12-digit) or EAN (13-digit).
+- Backend: New `GET /inventory/barcode/{upc}` endpoint. Calls Kroger's `GET /v1/products?filter.fulfillmentMethods=&filter.upcs={upc}` with the app-level token to look up product name, brand, size.
+- Returns `{name, brand, size, upc}` → pre-fills the Add Inventory form.
+- User confirms/edits then saves normally.
+
+**Complexity:** Medium. BarcodeDetector is not supported on Firefox; need a JS fallback library (~50KB).
+
+---
+
+### 1213478224252859 — FEATURE: Get weight from Garmin
+
+Auto-populate current weight in Health Goals from Garmin Connect weigh-in data.
+
+**Implementation plan:**
+- `garmin.py` already has the Garmin client. Add `get_weight_today()` function using `client.get_body_composition(startdate, enddate)` from garminconnect.
+- `remy-garmin-sync` Lambda: after fetching activity data, also fetch today's weight if available. Store as `weight_kg` in DynamoDB health log (`PK=HEALTH#scott SK=WEIGHT#{date}`).
+- `GET /health/garmin/sync` (or cron job): trigger weight pull and update Health Goals `current_weight_lbs` automatically.
+- `GET /health/garmin/status`: add `last_weight_date` and `last_weight_lbs` to response.
+- Settings page: show "Last Garmin weight: 174.1 lbs (Feb 28)" next to the connected banner.
+
+**Note:** Garmin's body composition API returns `weight` in grams. Convert: `weight_lbs = weight_grams / 453.592`.
+
+**Current state:** The `remy-garmin-sync` Lambda already syncs calories/steps daily. Weight sync is a ~20-line addition to `garmin.py` + minor `health.py` update.
+
+**Complexity:** Low. Most infrastructure is already in place.
