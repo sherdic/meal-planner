@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Session 7 COMPLETE (2026-03-06). Implemented 4 Asana items: Kroger search Add-to-Cart + image + nutrition, Inventory Kroger product images, Garmin weight sync fix, Barcode scan to inventory. Also discovered `app/services/kroger.py` was missing from patch_lambda.py PATCH_FILES — added it. Barcode uses BarcodeDetector API (Chrome native) with manual UPC fallback. Nutrition data comes from `nutritionInformation` field in Kroger search response (no extra API call needed).
+**Current status:** Session 8 IN PROGRESS (2026-03-06). Applying `claude-developer-platform` Claude Code skill to evaluate and improve the Remy AI meal-planning backend (claude_client.py, planner.py). Branched to `feature/skill-improvements` for iterative improvements. Session 7 completed: Kroger search Add-to-Cart + image + nutrition, Inventory Kroger product images, Garmin weight sync fix, Barcode scan to inventory.
 
 ---
 
