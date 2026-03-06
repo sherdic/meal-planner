@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from app.db.client import get_db
-from app.services.kroger import search_product, add_to_cart, _get_user_token
+from app.services.kroger import search_product, add_to_cart, _get_user_token, KROGER_BASE_URL
 from app.config import get_settings
 
 router = APIRouter()
@@ -228,7 +228,7 @@ async def add_plan_to_cart(week_id: str):
 
 @router.get("/products/search")
 async def search_kroger_product(q: str):
-    """Search Kroger product catalog for an ingredient."""
+    """Search Kroger product catalog for an ingredient (includes image + nutrition)."""
     try:
         product = await search_product(q)
         if not product:
@@ -236,3 +236,90 @@ async def search_kroger_product(q: str):
         return {"found": True, "product": product}
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
+
+
+@router.get("/products/barcode")
+async def lookup_by_barcode(upc: str):
+    """Look up a Kroger product by UPC/barcode (includes image + nutrition)."""
+    from app.services.kroger import _get_app_token, _extract_image_url, _extract_nutrition
+    import httpx
+
+    token = _get_app_token()
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(
+                f"{KROGER_BASE_URL}/products",
+                headers={"Authorization": f"Bearer {token}"},
+                # filter.term with a UPC reliably returns the exact matching product
+                params={"filter.term": upc, "filter.limit": 1},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+
+        products = data.get("data", [])
+        if not products:
+            return {"found": False}
+
+        product = products[0]
+        items = product.get("items", [{}])
+        price_info = items[0].get("price", {}) if items else {}
+
+        result: dict = {
+            "product_id": product.get("productId"),
+            "name": product.get("description"),
+            "brand": product.get("brand"),
+            "price": price_info.get("regular"),
+            "upc": product.get("upc") or upc,
+            "image_url": _extract_image_url(product),
+            "size": items[0].get("size") if items else None,
+        }
+        nutrition = _extract_nutrition(product)
+        if nutrition:
+            result["nutrition"] = nutrition
+
+        return {"found": True, "product": result}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+class SingleCartAddRequest(BaseModel):
+    upc: str
+    name: str
+    quantity: int = 1
+    kroger_name: Optional[str] = None
+    kroger_price: Optional[float] = None
+
+
+@router.post("/cart/add-single")
+async def add_single_item_to_cart(req: SingleCartAddRequest):
+    """Add a single searched product to the Kroger cart."""
+    settings = get_settings()
+    if not settings.kroger_user_refresh_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Kroger not connected. Visit /api/auth/kroger to connect."
+        )
+    if not req.upc:
+        raise HTTPException(status_code=400, detail="UPC is required")
+
+    try:
+        result = await add_to_cart([{"upc": req.upc, "quantity": req.quantity}])
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Kroger cart error: {e}")
+
+    # Log to DynamoDB
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    await _save_cart_item({
+        "name": req.name,
+        "quantity": req.quantity,
+        "unit": "",
+        "upc": req.upc,
+        "kroger_name": req.kroger_name or req.name,
+        "kroger_price": req.kroger_price,
+        "added_date": today,
+    })
+
+    return {
+        "added": result.get("added", 1),
+        "message": f"Added {req.kroger_name or req.name} to Kroger cart.",
+    }

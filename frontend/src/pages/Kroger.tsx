@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ShoppingCart, Loader2, CheckCircle, AlertCircle, Trash2, ExternalLink, Search } from 'lucide-react'
+import { ShoppingCart, Loader2, CheckCircle, AlertCircle, Trash2, ExternalLink, Search, Plus } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../api/client'
 import { useWeekStore } from '../store/weekStore'
@@ -42,8 +42,27 @@ export default function Kroger() {
   const { data: status } = useKrogerStatus()
   const { data: cartItems, isLoading: loadingCart } = useCartItems()
   const [searchQuery, setSearchQuery] = useState('')
-  const [searchResult, setSearchResult] = useState<null | { found: boolean; product?: { name?: string; brand?: string; price?: number; upc?: string } }>(null)
+  const [searchResult, setSearchResult] = useState<null | {
+    found: boolean
+    product?: {
+      product_id?: string
+      name?: string
+      brand?: string
+      price?: number
+      upc?: string
+      image_url?: string
+      size?: string
+      nutrition?: {
+        calories?: number
+        serving_size?: string
+        protein_g?: number
+        carbs_g?: number
+        fat_g?: number
+      }
+    }
+  }>(null)
   const [searching, setSearching] = useState(false)
+  const [addingToCart, setAddingToCart] = useState(false)
   const [addingFromPlan, setAddingFromPlan] = useState(false)
   const [addResult, setAddResult] = useState<null | { added: number; not_found: string[]; message: string }>(null)
 
@@ -79,6 +98,23 @@ export default function Kroger() {
       setSearchResult(res.data)
     } finally {
       setSearching(false)
+    }
+  }
+
+  async function handleAddSearchResult() {
+    if (!searchResult?.product?.upc) return
+    setAddingToCart(true)
+    try {
+      await apiClient.post('/kroger/cart/add-single', {
+        upc: searchResult.product.upc,
+        name: searchQuery,
+        quantity: 1,
+        kroger_name: searchResult.product.name,
+        kroger_price: searchResult.product.price,
+      })
+      qc.invalidateQueries({ queryKey: ['kroger-cart'] })
+    } finally {
+      setAddingToCart(false)
     }
   }
 
@@ -168,15 +204,70 @@ export default function Kroger() {
           {searchResult && (
             <div className="mt-2 text-sm">
               {searchResult.found ? (
-                <div className="bg-gray-50 rounded-lg p-3">
-                  <p className="font-medium text-gray-900">{searchResult.product?.name}</p>
-                  {searchResult.product?.brand && <p className="text-gray-500">{searchResult.product.brand}</p>}
-                  {searchResult.product?.price != null && (
-                    <p className="text-green-700 font-medium">${searchResult.product.price.toFixed(2)}</p>
+                <div className="bg-gray-50 rounded-lg p-3 space-y-2">
+                  {/* Product header: image + info */}
+                  <div className="flex gap-3">
+                    {searchResult.product?.image_url && (
+                      <img
+                        src={searchResult.product.image_url}
+                        alt={searchResult.product.name}
+                        className="w-16 h-16 object-contain rounded bg-white border border-gray-200 flex-shrink-0"
+                        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                      />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-gray-900 leading-tight">{searchResult.product?.name}</p>
+                      {searchResult.product?.brand && (
+                        <p className="text-xs text-gray-500 mt-0.5">{searchResult.product.brand}</p>
+                      )}
+                      {searchResult.product?.size && (
+                        <p className="text-xs text-gray-400">{searchResult.product.size}</p>
+                      )}
+                      {searchResult.product?.price != null && (
+                        <p className="text-green-700 font-semibold mt-1">${searchResult.product.price.toFixed(2)}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Nutrition strip */}
+                  {searchResult.product?.nutrition?.calories != null && (
+                    <div className="bg-white rounded border border-gray-200 px-3 py-2">
+                      <div className="flex items-center gap-3 text-xs text-gray-600">
+                        <span className="font-semibold text-gray-900">
+                          {searchResult.product.nutrition.calories} cal
+                        </span>
+                        {searchResult.product.nutrition.serving_size && (
+                          <span className="text-gray-400">per {searchResult.product.nutrition.serving_size}</span>
+                        )}
+                        {searchResult.product.nutrition.protein_g != null && (
+                          <span>Protein: <strong>{searchResult.product.nutrition.protein_g}g</strong></span>
+                        )}
+                        {searchResult.product.nutrition.carbs_g != null && (
+                          <span>Carbs: <strong>{searchResult.product.nutrition.carbs_g}g</strong></span>
+                        )}
+                        {searchResult.product.nutrition.fat_g != null && (
+                          <span>Fat: <strong>{searchResult.product.nutrition.fat_g}g</strong></span>
+                        )}
+                      </div>
+                    </div>
                   )}
-                  {searchResult.product?.upc && (
-                    <p className="text-xs text-gray-400 font-mono">UPC: {searchResult.product.upc}</p>
-                  )}
+
+                  {/* Footer: UPC + Add to Cart */}
+                  <div className="flex items-center justify-between pt-1">
+                    {searchResult.product?.upc && (
+                      <p className="text-xs text-gray-400 font-mono">UPC: {searchResult.product.upc}</p>
+                    )}
+                    <button
+                      onClick={handleAddSearchResult}
+                      disabled={addingToCart || !searchResult.product?.upc}
+                      className="btn-primary text-xs px-3 py-1.5 flex items-center gap-1.5 ml-auto"
+                    >
+                      {addingToCart
+                        ? <><Loader2 size={12} className="animate-spin" /> Adding...</>
+                        : <><Plus size={12} /> Add to Cart</>
+                      }
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <p className="text-gray-500">No products found for "{searchQuery}".</p>

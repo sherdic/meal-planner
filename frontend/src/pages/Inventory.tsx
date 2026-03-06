@@ -1,9 +1,10 @@
 import { useState, useRef } from 'react'
-import { Plus, Package, Star, Loader2, Search, ShoppingCart, Receipt, CheckCircle, X, Pencil, Check } from 'lucide-react'
+import { Plus, Package, Star, Loader2, Search, ShoppingCart, Receipt, CheckCircle, X, Pencil, Check, ScanLine } from 'lucide-react'
 import { useInventory, useAddInventoryItem, useAdjustInventory, useTogglePantryStaple, useToggleAlwaysStock, useUpdateInventoryItem } from '../api/inventory'
 import { apiClient } from '../api/client'
 import { useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
+import BarcodeScanner, { type KrogerProduct } from '../components/BarcodeScanner'
 
 type InventoryItem = {
   ingredient_id: string
@@ -44,6 +45,12 @@ export default function Inventory() {
   const [pantryOnly, setPantryOnly] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState({ name: '', unit: '', preferred_brand: '', preferred_size: '' })
+
+  // Barcode scanner state
+  const [showScanner, setShowScanner] = useState(false)
+  const [scannedProduct, setScannedProduct] = useState<{ product: KrogerProduct; upc: string } | null>(null)
+  const [scanAddForm, setScanAddForm] = useState({ name: '', quantity: '1', unit: 'each' })
+  const [scanAdding, setScanAdding] = useState(false)
 
   // Receipt upload state
   const [receiptParsing, setReceiptParsing] = useState(false)
@@ -88,6 +95,44 @@ export default function Inventory() {
     }
   }
 
+  function handleScanResult(product: KrogerProduct, upc: string) {
+    setShowScanner(false)
+    setScannedProduct({ product, upc })
+    // Pre-fill add form from Kroger product data
+    const name = product.name || ''
+    setScanAddForm({
+      name: name.length > 50 ? name.slice(0, 50) : name,
+      quantity: '1',
+      unit: product.size ? 'pkg' : 'each',
+    })
+  }
+
+  async function handleScanAdd() {
+    if (!scannedProduct) return
+    setScanAdding(true)
+    try {
+      const { product, upc } = scannedProduct
+      const ni = product.nutrition
+      await addItem.mutateAsync({
+        name: scanAddForm.name,
+        quantity: parseFloat(scanAddForm.quantity) || 1,
+        unit: scanAddForm.unit,
+        is_pantry_staple: false,
+        preferred_brand: product.brand || undefined,
+        preferred_size: product.size || undefined,
+        preferred_kroger_upc: upc,
+        serving_size: ni?.serving_size || undefined,
+        calories_per_serving: ni?.calories || undefined,
+        protein_g: ni?.protein_g || undefined,
+        carbs_g: ni?.carbs_g || undefined,
+        fat_g: ni?.fat_g || undefined,
+      })
+      setScannedProduct(null)
+    } finally {
+      setScanAdding(false)
+    }
+  }
+
   const filtered = ((items || []) as InventoryItem[]).filter((item) => {
     const matchSearch = !search || item.name.toLowerCase().includes(search.toLowerCase())
     const matchPantry = !pantryOnly || item.is_pantry_staple
@@ -125,6 +170,13 @@ export default function Inventory() {
             Receipt
           </button>
           <input ref={fileInputRef} type="file" accept="image/*,application/pdf,.pdf" className="hidden" onChange={handleReceiptUpload} />
+          <button
+            onClick={() => setShowScanner(true)}
+            className="btn-secondary text-sm flex items-center gap-1.5"
+            title="Scan barcode to add item"
+          >
+            <ScanLine size={14} /> Scan
+          </button>
           <button onClick={() => setShowForm(true)} className="btn-primary text-sm flex items-center gap-1.5">
             <Plus size={14} /> Add
           </button>
@@ -232,8 +284,20 @@ export default function Inventory() {
                 /* Normal row */
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 flex-1 min-w-0">
-                    {item.is_pantry_staple && (
+                    {/* Kroger product image (when UPC is linked) */}
+                    {item.preferred_kroger_upc && (
+                      <img
+                        src={`https://www.kroger.com/product/images/thumbnail/front/${item.preferred_kroger_upc}`}
+                        alt={item.name}
+                        className="w-9 h-9 object-contain rounded bg-white border border-gray-100 flex-shrink-0"
+                        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                      />
+                    )}
+                    {item.is_pantry_staple && !item.preferred_kroger_upc && (
                       <Star size={12} className="text-amber-400 flex-shrink-0" fill="currentColor" />
+                    )}
+                    {item.is_pantry_staple && item.preferred_kroger_upc && (
+                      <Star size={10} className="text-amber-400 flex-shrink-0 -ml-1" fill="currentColor" />
                     )}
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -428,6 +492,98 @@ export default function Inventory() {
             <div className="flex gap-3 mt-4">
               <button onClick={() => setShowForm(false)} className="btn-secondary flex-1">Cancel</button>
               <button onClick={handleAdd} disabled={!form.name} className="btn-primary flex-1">Add</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Barcode scanner modal */}
+      {showScanner && (
+        <BarcodeScanner
+          onResult={handleScanResult}
+          onClose={() => setShowScanner(false)}
+        />
+      )}
+
+      {/* Scanned product confirmation modal */}
+      {scannedProduct && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setScannedProduct(null)} />
+          <div className="relative bg-white w-full sm:w-[440px] rounded-t-2xl sm:rounded-2xl p-6 shadow-xl">
+            <div className="flex items-start justify-between mb-4">
+              <h2 className="font-semibold text-gray-900">Add Scanned Item</h2>
+              <button onClick={() => setScannedProduct(null)} className="text-gray-400 hover:text-gray-600">
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Product preview */}
+            <div className="flex gap-3 mb-4 p-3 bg-gray-50 rounded-lg">
+              {scannedProduct.product.image_url && (
+                <img
+                  src={scannedProduct.product.image_url}
+                  alt={scannedProduct.product.name}
+                  className="w-16 h-16 object-contain rounded bg-white border border-gray-200 flex-shrink-0"
+                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                />
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-gray-900 leading-tight">{scannedProduct.product.name}</p>
+                {scannedProduct.product.brand && <p className="text-xs text-gray-500 mt-0.5">{scannedProduct.product.brand}</p>}
+                {scannedProduct.product.size && <p className="text-xs text-gray-400">{scannedProduct.product.size}</p>}
+                {scannedProduct.product.nutrition?.calories != null && (
+                  <p className="text-xs text-gray-400 mt-1">
+                    {scannedProduct.product.nutrition.calories} cal
+                    {scannedProduct.product.nutrition.serving_size && ` / ${scannedProduct.product.nutrition.serving_size}`}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Editable fields */}
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Name in inventory</label>
+                <input
+                  className="input"
+                  value={scanAddForm.name}
+                  onChange={(e) => setScanAddForm(f => ({ ...f, name: e.target.value }))}
+                  autoFocus
+                />
+              </div>
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Quantity</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    className="input"
+                    value={scanAddForm.quantity}
+                    onChange={(e) => setScanAddForm(f => ({ ...f, quantity: e.target.value }))}
+                  />
+                </div>
+                <div className="w-24">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">Unit</label>
+                  <input
+                    className="input"
+                    value={scanAddForm.unit}
+                    onChange={(e) => setScanAddForm(f => ({ ...f, unit: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-3 mt-4">
+              <button onClick={() => setScannedProduct(null)} className="btn-secondary flex-1">Cancel</button>
+              <button
+                onClick={handleScanAdd}
+                disabled={scanAdding || !scanAddForm.name}
+                className="btn-primary flex-1 flex items-center justify-center gap-1.5"
+              >
+                {scanAdding ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
+                Add to Inventory
+              </button>
             </div>
           </div>
         </div>

@@ -109,11 +109,21 @@ async def sync_daily_activity(sync_date: date = None) -> dict:
     try:
         garmin = _get_garmin_client()
         stats = garmin.get_stats(date_str)
-        body_comp = {}
+        weight_kg = None
         try:
             body_comp = garmin.get_body_composition(date_str) or {}
-        except Exception:
-            pass  # Weight data optional
+            # Weight is in grams, nested in dateWeightList or totalAverage
+            weight_grams = None
+            weight_list = body_comp.get("dateWeightList", [])
+            if weight_list:
+                weight_grams = weight_list[0].get("weight")
+            if not weight_grams:
+                weight_grams = body_comp.get("totalAverage", {}).get("weight")
+            if weight_grams:
+                weight_kg = round(weight_grams / 1000, 2)
+                logger.info(f"Garmin weight: {weight_grams}g = {weight_kg}kg")
+        except Exception as e:
+            logger.info(f"Body composition unavailable: {e}")
 
         summary = {
             "date": date_str,
@@ -123,7 +133,7 @@ async def sync_daily_activity(sync_date: date = None) -> dict:
             "steps": stats.get("totalSteps", 0),
             "distance_meters": stats.get("totalDistanceMeters", 0),
             "intensity_minutes": stats.get("moderateIntensityMinutes", 0),
-            "weight_kg": body_comp.get("weight"),
+            "weight_kg": weight_kg,
             "source": "garmin",
         }
 

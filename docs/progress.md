@@ -9,7 +9,7 @@
 3. Continue with the next phase autonomously — do not re-do completed work
 4. Ask no clarifying questions — make the best engineering decisions and document them here
 
-**Current status:** Session 6 COMPLETE (2026-03-06). Full regression test pass. Two additional bug fixes applied: (1) Lambda event loop fix (Python 3.12 + asyncio.run() warm-container reuse), (2) Kroger product search fix (invalid store_id cleared, filter.locationId now optional). All features verified in browser + Lambda invocation tests.
+**Current status:** Session 7 COMPLETE (2026-03-06). Implemented 4 Asana items: Kroger search Add-to-Cart + image + nutrition, Inventory Kroger product images, Garmin weight sync fix, Barcode scan to inventory. Also discovered `app/services/kroger.py` was missing from patch_lambda.py PATCH_FILES — added it. Barcode uses BarcodeDetector API (Chrome native) with manual UPC fallback. Nutrition data comes from `nutritionInformation` field in Kroger search response (no extra API call needed).
 
 ---
 
@@ -1080,6 +1080,63 @@ Empty meal slots now show a `+` button. Clicking opens `PickMealModal` which:
 
 ---
 
+## Session 7 (2026-03-06) — Kroger Search Enhancement, Inventory Images, Garmin Weight, Barcode Scan
+
+### Features Implemented
+
+**1. Kroger Search: Add to Cart + Image + Nutrition**
+- Added `_extract_image_url()` and `_extract_nutrition()` helpers to `kroger.py` service
+- Nutrition uses `nutritionInformation` field already in product search response (no extra API call)
+  - Structure: `nutritionInformation[0].nutrients[]` with codes: `ENER-` (cal), `PRO-` (protein), `CHO-` (carbs), `FAT` (fat)
+  - Serving size from `nutritionInformation[0].servingSize.quantity + unitOfMeasure.abbreviation`
+- `search_product()` now returns `image_url`, `size`, and `nutrition` in addition to previous fields
+- Added `POST /kroger/cart/add-single` endpoint for adding a single searched item to cart
+- Frontend: Search result card shows product thumbnail, nutrition strip (cal/protein/carbs/fat), "Add to Cart" button
+- Fixed: `app/services/kroger.py` was missing from `patch_lambda.py` PATCH_FILES — added it
+
+**2. Inventory Kroger Product Images**
+- `Inventory.tsx`: If `preferred_kroger_upc` is set, shows `https://www.kroger.com/product/images/thumbnail/front/{upc}` as a 36×36 thumbnail
+- Image `onError` handler hides it if unavailable (fresh produce, etc.)
+- Pantry staple star moved next to image when both present
+
+**3. Garmin Weight Sync Fix**
+- Root cause: `body_comp.get("weight")` returned None because weight is nested under `dateWeightList[0].weight` (in grams) or `totalAverage.weight`
+- Fix in `garmin.py`: Extract from `dateWeightList[0]` first, fallback to `totalAverage`, convert grams → kg
+- Updated `lambdas/garmin_sync.py` handler: when `weight_kg` is found, saves a weight entry to DynamoDB weight history (`db.save_weight_entry()`) — this auto-populates `current_weight_lbs` in the Health Goals UI via the weight history `useEffect`
+- Added `lambdas/garmin_sync.py` to `patch_garmin_sync.py` PATCH_FILES
+
+**4. Barcode Scan to Inventory**
+- New frontend component: `components/BarcodeScanner.tsx`
+  - Uses native `BarcodeDetector` API (Chrome/Android; not available in Firefox/Safari)
+  - Falls back to manual UPC text input if BarcodeDetector not available
+  - Camera view with crosshair overlay, auto-detects on `requestAnimationFrame` loop
+  - On detect: stops camera, calls `/kroger/products/barcode?upc={upc}`, shows product confirmation
+- New backend endpoint: `GET /kroger/products/barcode?upc={upc}`
+  - Uses `filter.term={upc}` (NOT `filter.upcs` — returns 400 in product.compact scope)
+  - Returns product with image + nutrition (same structure as search)
+- Inventory page: "Scan" button in header opens BarcodeScanner modal
+- On scan → confirmation modal with: product image, name (editable), qty/unit fields
+- Adds item to inventory with `preferred_kroger_upc` set + nutrition pre-filled from Kroger
+
+### Technical Learnings
+- `nutritionInformation` is at product level (not item level) in Kroger API — available in search
+- Kroger `filter.upcs` returns 400 in product.compact scope; use `filter.term={upc}` instead
+- `BarcodeDetector` formats: `ean_13`, `ean_8`, `upc_a`, `upc_e`, `code_128`, `code_39`
+- Lambda patch script: always add new service files to `PATCH_FILES` in `patch_lambda.py`
+- Garmin body comp: `dateWeightList[0].weight` is in grams (not kg); divide by 1000
+
+### API Tests Passed
+| Endpoint | Result |
+|---|---|
+| `GET /kroger/products/search?q=milk` | 200 ✅ — `found: true`, image + nutrition |
+| `POST /kroger/cart/add-single` | 200 ✅ — `added: 1` |
+| `GET /kroger/products/barcode?upc=0001111040101` | 200 ✅ — milk product with nutrition |
+
+### Manual Testing Required
+See bottom of file.
+
+---
+
 ## Session 6 (2026-03-06) — Regression Testing + Bug Fixes
 
 ### Bugs Fixed
@@ -1174,3 +1231,35 @@ Auto-populate current weight in Health Goals from Garmin Connect weigh-in data.
 **Current state:** The `remy-garmin-sync` Lambda already syncs calories/steps daily. Weight sync is a ~20-line addition to `garmin.py` + minor `health.py` update.
 
 **Complexity:** Low. Most infrastructure is already in place.
+
+---
+
+## Manual Testing Checklist (Session 7)
+
+### Kroger Search — Add to Cart + Image + Nutrition
+- [ ] Go to Kroger page → Search "milk" → Confirm product image shows (gallon of milk photo)
+- [ ] Confirm nutrition strip shows: `150 cal / 8 fl oz · Protein: 8g · Carbs: 12g · Fat: 8g`
+- [ ] Click "Add to Cart" button → Check real Kroger cart shows milk added
+- [ ] Check Recently Added log shows the new item
+- [ ] Search "chicken breast" → image shows, nutrition may be null (fresh meat, expected)
+
+### Inventory Kroger Product Images
+- [ ] Go to Inventory → find an item with preferred_kroger_upc set
+- [ ] Confirm product thumbnail appears (36×36) to the left of the item name
+- [ ] Confirm items without UPC don't show a broken image icon
+
+### Barcode Scan (Chrome/Android only)
+- [ ] Click "Scan" button in Inventory header
+- [ ] On Android Chrome: camera opens, point at a Kroger product barcode
+- [ ] Confirm product auto-detected, lookup modal shows product image + name + nutrition
+- [ ] Edit name if needed, set quantity/unit, click "Add to Inventory"
+- [ ] Confirm item added with preferred_kroger_upc set and Kroger thumbnail visible in list
+- [ ] On desktop Chrome: scanner opens, switch to "Type UPC", enter `0001111040101`, look up → Kroger Whole Milk
+- [ ] Test with unknown UPC → "No Kroger product found" error shown
+
+### Garmin Weight Sync
+- [ ] Settings → Garmin Connect → enter credentials → Save
+- [ ] Click "Sync Now" in Health Goals page
+- [ ] Wait 30s, go to Health Goals → weight history should show yesterday's weight from Garmin
+- [ ] Confirm "Current Weight (lbs)" auto-populated from Garmin weigh-in
+- [ ] NOTE: Requires Garmin scale weigh-in data for yesterday. If no weigh-in, weight_kg stays null (expected).
